@@ -1,6 +1,6 @@
 # Generate synthetic datasets from sample-derived templates
 
-Status: Upload storage, completion notifications, asynchronous template analysis, and template listing implemented. Analysis rejects unresolved column settings before saving definitions. Geometry settings belong to each column rule, including multiple geometry columns per file. Dataset generation remains unimplemented; template editing is deferred beyond the first release.
+Status: Upload storage, completion notifications, asynchronous template analysis, template selection, and read-only definition inspection implemented. Analysis rejects unresolved column settings before saving definitions. Geometry settings belong to each column rule, including multiple geometry columns per file. Dataset generation remains unimplemented; template editing is deferred beyond the first release.
 
 ## Objective
 
@@ -44,7 +44,7 @@ Composite keys, cyclic references, non-key column correlations, sample-derived c
 - [x] Create an initial template record with a user-supplied name, `uploading` status, and expected file count, and issue presigned PUT URLs for CSV/Parquet files under `{template_id}/`.
 - [x] Keep the model in the initial migration, update OpenAPI and the generated client.
 
-Frontend uploads remain unimplemented. Uploaded files remain until explicitly deleted.
+Frontend upload controls and analysis status reporting are implemented. Uploaded files remain until explicitly deleted.
 
 ### 1. Define and persist validated templates
 
@@ -80,11 +80,14 @@ Completion: a fixture template generates unique PKs, valid FKs, the chosen file-
 
 ### 4. Add the upload, inspection, preview, and generation workflow
 
-- [ ] Add upload controls, analysis status, read-only template details including PK/FK assignments and analysis failure reasons, and saved-template selection.
+- [x] Add upload controls, analysis status and failure reasons, saved-template selection, and read-only definition details including PK/FK and per-column geometry settings.
+- [x] Replace the frontend attribute-set editor and generation controls with template selection and definition inspection in the Generate Pipes tab. Preserve area selection, saved-dataset viewing, and legacy exports; retain backend attribute-set and generation implementations for reference.
 - [ ] Show expected file structure and a small synthetic data preview using the same backend generation logic. Keep references consistent within previews.
-- [ ] Connect template selection to the existing district/prefecture selection and generation feedback. Individual attribute entry is no longer required in this workflow.
+- [x] Keep template selection and existing district/prefecture selection together without requiring individual attribute entry.
+- [ ] Connect the selected template and area to dataset generation and generation feedback. Template-based generation is not yet available; the frontend has no generation action.
 - [ ] Keep existing map interactions; additional Point/Polygon map layers are not required.
-- [ ] Add accessible loading, empty, and error states for uploads, templates, previews, and generation.
+- [x] Add accessible loading, empty, error, and retry states for template selection, and handle missing or malformed saved definitions without breaking area selection. Preserve upload status and error handling.
+- [ ] Add data-preview and generation loading, empty, and error states once those operations are implemented.
 
 Completion: users can upload samples, inspect and revisit a template after reload, select it, preview related rows, choose an area, and generate a dataset. Empty lists and analysis/generation errors provide actionable feedback; existing map interactions remain usable.
 

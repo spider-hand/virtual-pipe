@@ -2,9 +2,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, ref } from 'vue'
 
+import { template } from '@/__tests__/fixtures/templates'
 import { createTestPlugins } from '@/__tests__/testSetup'
 import PipeSidebar from '@/components/PipeSidebar.vue'
-import { createQueryClient } from '@/queryClient'
 
 describe('PipeSidebar', () => {
   it('should show templates by default and preserve the upload draft across tabs and reopening', async () => {
@@ -25,7 +25,7 @@ describe('PipeSidebar', () => {
 
       expect(templateTab.attributes('aria-selected')).toBe('true')
       await input.setValue('Sample template')
-      await wrapper.get('[role="tab"][id$="-attributes"]').trigger('click')
+      await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
       await templateTab.trigger('click')
       await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
       await wrapper.get('button[aria-label="Open pipe tools"]').trigger('click')
@@ -37,50 +37,7 @@ describe('PipeSidebar', () => {
     }
   })
 
-  it('should preserve the draft across keyboard tab changes and reopening', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
-
-    const wrapper = mount(
-      defineComponent({
-        components: { PipeSidebar },
-        setup: () => ({ open: ref(true) }),
-        template: '<PipeSidebar v-model:open="open" />',
-      }),
-      { global: { plugins: createTestPlugins() }, attachTo: document.body },
-    )
-
-    const [, attributes, generate] = wrapper.findAll('[role="tab"]')
-
-    const name = wrapper.get('[role="tabpanel"][id$="-attributes"] input')
-
-    try {
-      await attributes!.trigger('click')
-      await name.setValue('Water mains')
-      await attributes!.trigger('keydown', { key: 'ArrowRight' })
-      await flushPromises()
-      expect(generate!.attributes('aria-selected')).toBe('true')
-      expect(document.activeElement).toBe(generate!.element)
-
-      await generate!.trigger('keydown', { key: 'ArrowLeft' })
-      expect(name.isVisible()).toBe(true)
-      expect(name.element.value).toBe('Water mains')
-
-      await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
-
-      const launcher = wrapper.get('button[aria-label="Open pipe tools"]')
-      expect(name.isVisible()).toBe(false)
-      expect(document.activeElement).toBe(launcher.element)
-
-      await launcher.trigger('click')
-      expect(name.isVisible()).toBe(true)
-      expect(name.element.value).toBe('Water mains')
-      expect(document.activeElement).toBe(attributes!.element)
-    } finally {
-      wrapper.unmount()
-      vi.unstubAllGlobals()
-    }
-  })
-  it('should move focus across all four tabs and wrap at both ends', async () => {
+  it('should move focus across all three tabs and wrap at both ends', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
 
     const wrapper = mount(PipeSidebar, {
@@ -92,12 +49,14 @@ describe('PipeSidebar', () => {
     try {
       const tabs = wrapper.findAll<HTMLButtonElement>('[role="tab"]')
 
-      const [templates, attributes, generate, exportTab] = tabs
+      expect(tabs).toHaveLength(3)
+
+      const [templates, generate, exportTab] = tabs
 
       const steps = [
         [templates!, 'ArrowLeft', exportTab!],
         [exportTab!, 'ArrowRight', templates!],
-        [attributes!, 'End', exportTab!],
+        [templates!, 'End', exportTab!],
         [exportTab!, 'ArrowLeft', generate!],
         [generate!, 'ArrowRight', exportTab!],
         [exportTab!, 'Home', templates!],
@@ -113,52 +72,42 @@ describe('PipeSidebar', () => {
       vi.unstubAllGlobals()
     }
   })
-
-  it('should show a newly saved attribute set when reopening the generator', async () => {
-    const saved = {
-      id: '4965963c-cd1c-4b2b-be38-74220dc93884',
-      name: 'Water mains',
-      attributes: [{ name: 'active', type: 'boolean' }],
-    }
-
+  it('should keep the selected template across tabs and sidebar reopening', async () => {
     const request = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(Response.json(saved, { status: 201 }))
-      .mockResolvedValueOnce(Response.json([saved]))
+      .mockImplementation(async (url) =>
+        Response.json(String(url).includes('templates') ? [template] : []),
+      )
     vi.stubGlobal('fetch', request)
 
-    const queryClient = createQueryClient()
-
-    const defaults = queryClient.getDefaultOptions()
-    queryClient.setDefaultOptions({
-      ...defaults,
-      queries: { ...defaults.queries, staleTime: Infinity },
-    })
-
-    const wrapper = mount(PipeSidebar, {
-      global: { plugins: createTestPlugins(queryClient) },
-      props: { open: true },
-    })
+    const wrapper = mount(
+      defineComponent({
+        components: { PipeSidebar },
+        setup: () => ({ open: ref(true) }),
+        template: '<PipeSidebar v-model:open="open" />',
+      }),
+      { global: { plugins: createTestPlugins() } },
+    )
 
     try {
-      const [, attributes, generate] = wrapper.findAll('[role="tab"]')
-
+      const generate = wrapper.get('[role="tab"][id$="-generate"]')
       const panel = wrapper.get('[role="tabpanel"][id$="-generate"]')
-      await generate!.trigger('click')
-      await vi.waitFor(() => expect(panel.text()).toContain('Create an attribute set'))
-      await attributes!.trigger('click')
-
-      const editor = wrapper.get('[role="tabpanel"][id$="-attributes"]')
-      await editor.get('input').setValue(saved.name)
-      await editor.get('fieldset fieldset input').setValue('active')
-      await editor.get('select').setValue('boolean')
-      await editor.get('form').trigger('submit')
-      await vi.waitFor(() => expect(editor.text()).toContain('Attribute set saved.'))
-
-      await generate!.trigger('click')
-      await vi.waitFor(() => expect(panel.get('select').text()).toContain(saved.name))
+      await generate.trigger('click')
+      await flushPromises()
+      await panel.get('select').setValue(template.id)
+      await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
+      await generate.trigger('click')
+      await flushPromises()
+      await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
+      await wrapper.get('button[aria-label="Open pipe tools"]').trigger('click')
+      await flushPromises()
+      expect(panel.get('select').element.value).toBe(template.id)
+      expect(panel.isVisible()).toBe(true)
+      expect(
+        request.mock.calls.every(
+          ([url, init]) => !String(url).includes('attribute-sets') && init?.method === 'GET',
+        ),
+      ).toBe(true)
     } finally {
       wrapper.unmount()
       vi.unstubAllGlobals()

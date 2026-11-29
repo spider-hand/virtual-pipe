@@ -4,7 +4,6 @@ import { nextTick, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import TemplateUploadForm from '@/components/TemplateUploadForm.vue'
-import AttributeSetEditor from '@/components/AttributeSetEditor.vue'
 import PipeSetExport from '@/components/PipeSetExport.vue'
 import PipeSetGenerator from '@/components/PipeSetGenerator.vue'
 import type { District, PipeSetSummary, Prefecture } from '@/services'
@@ -17,10 +16,9 @@ const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
-  pipesetReady: [id: string]
 }>()
 
-const tabs = ['templates', 'attributes', 'generate', 'export'] as const
+const tabs = ['templates', 'generate', 'export'] as const
 const activeTab = ref<(typeof tabs)[number]>('templates')
 
 const id = useId()
@@ -126,16 +124,6 @@ const moveTab = async (event: KeyboardEvent) => {
       </div>
 
       <div
-        v-show="activeTab === 'attributes'"
-        :id="`${id}-panel-attributes`"
-        :aria-labelledby="`${id}-tab-attributes`"
-        class="attribute-panel"
-        role="tabpanel"
-      >
-        <AttributeSetEditor />
-      </div>
-
-      <div
         v-show="activeTab === 'generate'"
         :id="`${id}-panel-generate`"
         :aria-labelledby="`${id}-tab-generate`"
@@ -145,7 +133,6 @@ const moveTab = async (event: KeyboardEvent) => {
         <PipeSetGenerator
           :active="open && activeTab === 'generate'"
           @area-change="emit('areaChange', $event)"
-          @pipeset-ready="emit('pipesetReady', $event)"
         />
       </div>
       <div
@@ -241,12 +228,6 @@ button:hover {
 button:focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: -2px;
-}
-
-.attribute-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
 }
 
 .scroll-panel {

@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 
 import { Configuration, ResponseError, TemplatesApi } from '@/services'
+import { parseTemplateDefinition } from '@/types/templateDefinition'
 
 const api = new TemplatesApi(new Configuration({ basePath: '' }))
 
@@ -10,8 +11,32 @@ const templateStatusKey = (id: string) => ['templates', 'status', id] as const
 const isNotFound = (error: unknown) =>
   error instanceof ResponseError && error.response.status === 404
 
-export const useTemplatesQuery = () => {
+const templatesListKey = ['templates', 'list', 'succeeded'] as const
+
+export const useTemplatesQuery = (active: Readonly<Ref<boolean>> | boolean = false) => {
   const client = useQueryClient()
+
+  const {
+    data: templatesData,
+    isFetching: isTemplatesFetching,
+    isError: isTemplatesError,
+    refetch: loadTemplates,
+  } = useQuery({
+    queryKey: templatesListKey,
+    queryFn: async ({ signal }) => {
+      const templates = await api.listTemplates(
+        { status: 'succeeded' },
+        { signal, cache: 'no-store' },
+      )
+
+      return templates.map((template) => ({
+        ...template,
+        definition: parseTemplateDefinition(template.definition as unknown),
+      }))
+    },
+    enabled: active,
+    staleTime: 0,
+  })
 
   const templateId = ref('')
 
@@ -69,6 +94,13 @@ export const useTemplatesQuery = () => {
     refetchIntervalInBackground: true,
   })
 
+  watch(
+    () => data.value?.status,
+    (status) => {
+      if (status === 'succeeded') void client.invalidateQueries({ queryKey: templatesListKey })
+    },
+  )
+
   const templateStatus = computed(() => {
     if (isTemplateUploadFailed.value) return 'uploadFailed'
     if (isPending.value) return templateId.value ? 'uploading' : 'submitting'
@@ -96,6 +128,10 @@ export const useTemplatesQuery = () => {
   onScopeDispose(() => controller.abort())
 
   return {
+    templates: computed(() => templatesData.value ?? []),
+    isTemplatesFetching,
+    isTemplatesError,
+    loadTemplates,
     templateStatus,
     templateFailureReason: computed(() => data.value?.failureReason ?? ''),
     isTemplatePending: isPending,

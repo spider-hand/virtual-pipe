@@ -23,16 +23,12 @@ const selectedSet = computed(() => pipeSets.value.find(({ id }) => id === select
 
 const areaBounds = shallowRef<number[] | null>(null)
 
-const refreshPipeSets = async (preferredId?: string) => {
+const refreshPipeSets = async () => {
   const result = await loadPipeSets()
   if (!result) return
 
-  const target = preferredId ?? selectedId.value
+  const target = selectedId.value
   selectedId.value = result.find(({ id }) => id === target)?.id ?? result[0]?.id ?? ''
-}
-
-const selectGeneratedPipeSet = (id: string) => {
-  void refreshPipeSets(id)
 }
 
 const getFitPadding = (width: number, height: number) => {
@@ -86,7 +82,6 @@ onMounted(() => {
         class="pipe-tools"
         :selected-set="selectedSet"
         @area-change="selectArea"
-        @pipeset-ready="selectGeneratedPipeSet"
       />
     </div>
   </div>

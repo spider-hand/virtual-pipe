@@ -41,7 +41,6 @@
       "label": "Pipe tools",
       "open": "Open pipe tools",
       "close": "Close pipe tools",
-      "attributes": "Attribute Set",
       "generate": "Generate Pipes",
       "export": "Export",
       "templates": "Template"
@@ -52,7 +51,13 @@
       "empty": "No pipe sets yet",
       "loadFailed": "Could not load pipe sets."
     },
-    "AttributePreview": {
+    "PipeSetExport": {
+      "noSelection": "Select a pipe set to preview its attributes.",
+      "noDefinitions": "This pipe set has no attribute definitions.",
+      "format": "File format",
+      "action": "Export",
+      "preparing": "Preparing download…",
+      "failed": "Could not export the pipe set. Try again.",
       "preview": "Attribute preview",
       "choiceSeparator": ", ",
       "range": "{min} to {max}",
@@ -69,81 +74,19 @@
         "uuid": "UUID"
       }
     },
-    "PipeSetExport": {
-      "noSelection": "Select a pipe set to preview its attributes.",
-      "noDefinitions": "This pipe set has no attribute definitions.",
-      "format": "File format",
-      "action": "Export",
-      "preparing": "Preparing download…",
-      "failed": "Could not export the pipe set. Try again."
-    },
     "PipeSetGenerator": {
       "areaType": "Area type",
       "district": "District",
       "prefecture": "Prefecture",
-      "name": "Pipe set name",
-      "nameRequired": "Enter a pipe set name.",
-      "nameTooLong": "Use 255 characters or fewer.",
-      "attributeSet": "Attribute set",
-      "selectSet": "Select an attribute set",
-      "setRequired": "Select an attribute set.",
-      "loading": "Loading attribute sets…",
-      "loadFailed": "Could not load attribute sets.",
-      "empty": "Create an attribute set in the Attribute Set tab to get started.",
-      "save": "Save Pipe Set",
-      "submitting": "Submitting pipe set…",
-      "submitFailed": "Could not submit the pipe set. Try again.",
-      "pending": "Generating pipes…",
-      "statusUnavailable": "Could not check generation status. Checking again shortly.",
-      "notFound": "Could not find the pipe set. Submit again to start a new job.",
-      "succeeded": "Pipe set generated.",
-      "failed": "Could not generate the pipe set."
-    },
-    "AttributeSetEditor": {
-      "setName": "Attribute set name",
-      "setPlaceholder": "e.g. Water mains",
-      "attributes": "Attributes",
-      "attribute": "Attribute",
-      "name": "Field name",
-      "namePlaceholder": "diameter_mm",
-      "type": "Type",
-      "idFormat": "ID format",
-      "idFormats": {
-        "sequential": "Sequential",
-        "uuid": "UUID"
-      },
-      "sequentialHelp": "The sequence starts at PIPE-000001 for each pipe set.",
-      "delete": "Delete attribute {number}",
-      "choices": "Possible values (comma-separated)",
-      "choicesPlaceholder": "e.g. DIP, SP, PVC",
-      "min": "Minimum",
-      "max": "Maximum",
-      "add": "Add Attribute",
-      "save": "Save Attribute Set",
-      "nameRequired": "Enter a name.",
-      "duplicateName": "Use a different attribute name.",
-      "reservedName": "The name geometry is reserved for export.",
-      "invalidName": "Start with a lowercase letter. Use only lowercase English letters, digits, and underscores.",
-      "choicesRequired": "Enter at least one value.",
-      "boundsRequired": "Enter both a valid minimum and maximum.",
-      "integerBounds": "Enter whole numbers for both bounds.",
-      "decimalBounds": "Enter at least one decimal place in both bounds.",
-      "decimalPrecision": "Use the same number of decimal places for both bounds, for example 1.20 and 1.25.",
-      "reversedRange": "The maximum must be at least the minimum.",
-      "types": {
-        "string": "String",
-        "integer": "Integer",
-        "decimal": "Decimal",
-        "boolean": "Boolean",
-        "date": "Date",
-        "id": "Generated ID"
-      },
-      "saving": "Saving…",
-      "saveSuccess": "Attribute set saved.",
-      "saveFailed": "Could not save the attribute set. Try again.",
-      "newSet": "New Attribute Set",
-      "setNameTooLong": "Use 255 characters or fewer.",
-      "attributesRequired": "Add at least one attribute."
+      "template": "Template",
+      "selectTemplate": "Select a template",
+      "loading": "Loading templates…",
+      "loadFailed": "Could not load templates. Try again.",
+      "retry": "Try again",
+      "empty": "Upload sample files in the Template tab and wait for analysis to complete.",
+      "unselected": "Select a template to preview its definition.",
+      "invalidDefinition": "This template has a missing or invalid definition. Upload the samples again to create a new template.",
+      "generationUnavailable": "Generation from templates is not available yet."
     },
     "TemplateUploadForm": {
       "name": "Template name",
@@ -171,6 +114,43 @@
       "uploadFailed": "Could not upload the files. Submit again to create a new template.",
       "notFound": "The template could not be found.",
       "statusUnavailable": "Could not check the status. Retrying automatically…"
+    },
+    "TemplateDefinitionPreview": {
+      "preview": "Template definition",
+      "primaryKeyLabel": "Primary key",
+      "nullable": "NULL allowed",
+      "notNullable": "NULL not allowed",
+      "choiceSeparator": ", ",
+      "choices": "Choices: {values}",
+      "range": "{min} to {max}",
+      "decimalRange": "{min} to {max} · Decimal places: {scale}",
+      "timestampRange": "{min} to {max} · Timezone: {timezone}",
+      "noTimezone": "None (naive)",
+      "faker": "Generated {provider} · {locale}",
+      "foreignKey": "Foreign key: {filename} → {column}",
+      "geometry": "{type} · {encoding} · {crs}",
+      "types": {
+        "string": "String",
+        "integer": "Integer",
+        "decimal": "Decimal",
+        "boolean": "Boolean",
+        "date": "Date",
+        "timestamp": "Timestamp",
+        "geometry": "Geometry"
+      },
+      "rules": {
+        "sequence": "Sequential",
+        "uuid": "UUID",
+        "boolean": "True / false"
+      },
+      "providers": {
+        "text": "text",
+        "name": "name",
+        "address": "address",
+        "company": "company",
+        "email": "email",
+        "phone": "phone"
+      }
     }
   },
   "pages": {

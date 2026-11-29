@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, effectScope } from 'vue'
 
+import { template } from '@/__tests__/fixtures/templates'
 import { useTemplatesQuery } from '@/composables/useTemplatesQuery'
 import { createQueryClient } from '@/queryClient'
 
@@ -156,5 +157,36 @@ describe('template uploads', () => {
     expect(signal?.aborted).toBe(true)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(request).toHaveBeenCalledTimes(2)
+  })
+  it('should refresh the ready template list only after analysis succeeds', async () => {
+    scope.stop()
+    scope = effectScope()
+    const app = createApp({}).use(VueQueryPlugin, { queryClient: createQueryClient() })
+    const list = app.runWithContext(() => scope.run(() => useTemplatesQuery(true))!)
+    const upload = app.runWithContext(() => scope.run(() => useTemplatesQuery())!)
+    let ready = false
+    let status = 'analyzing'
+    request.mockReset().mockImplementation(async (url, init) => {
+      if (init?.method === 'PUT') return new Response()
+      if (init?.method === 'POST') return accepted()
+      if (String(url).includes('?status=succeeded')) return Response.json(ready ? [template] : [])
+
+      return Response.json({ id, status })
+    })
+    await flushPromises()
+    expect(list.templates.value).toEqual([])
+    await upload.createTemplate({ name: 'Demo', files })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(list.templates.value).toEqual([])
+    expect(
+      request.mock.calls.filter(([url]) => String(url).includes('?status=succeeded')),
+    ).toHaveLength(1)
+    ready = true
+    status = 'succeeded'
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(list.templates.value[0]?.name).toBe(template.name)
+    expect(
+      request.mock.calls.filter(([url]) => String(url).includes('?status=succeeded')),
+    ).toHaveLength(2)
   })
 })

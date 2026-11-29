@@ -3,16 +3,14 @@ import { computed, ref, shallowRef, toRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import AreaSearch from '@/components/AreaSearch.vue'
-import AttributePreview from '@/components/AttributePreview.vue'
+import TemplateDefinitionPreview from '@/components/TemplateDefinitionPreview.vue'
 import DistrictSearch from '@/components/DistrictSearch.vue'
 import FormField from '@/components/FormField.vue'
 import SelectField from '@/components/SelectField.vue'
-import { useAttributeSetsQuery } from '@/composables/useAttributeSetsQuery'
-import { usePipeSetsQuery } from '@/composables/usePipeSetsQuery'
+import { useTemplatesQuery } from '@/composables/useTemplatesQuery'
 import { usePrefecturesQuery } from '@/composables/usePrefecturesQuery'
 import type { District, Prefecture } from '@/services'
 import { isLatinQuery, normalizeLatinQuery } from '@/utils/areaSearch'
-import { getSetNameError } from '@/utils/validation'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -20,37 +18,28 @@ const props = defineProps<{ active: boolean }>()
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
-  pipesetReady: [id: string]
 }>()
 
 const id = useId()
 
-const { attributeSets, isAttributeSetsFetching, isAttributeSetsError } = useAttributeSetsQuery(
+const { templates, isTemplatesFetching, isTemplatesError, loadTemplates } = useTemplatesQuery(
   toRef(() => props.active),
 )
 
-const { pipeSetStatus, isPipeSetBusy, createPipeSet } = usePipeSetsQuery({
-  onSucceeded: (id) => emit('pipesetReady', id),
-})
+const selectedTemplateId = ref('')
 
-const selectedId = ref('')
-
-const name = ref('')
-const nameTouched = ref(false)
-
-const submitAttempted = ref(false)
-
-const nameError = computed(() => {
-  const error = getSetNameError(name.value, nameTouched.value)
-  if (error === 'required') return t('components.PipeSetGenerator.nameRequired')
-  if (error === 'tooLong') return t('components.PipeSetGenerator.nameTooLong')
-  return undefined
-})
+const selectedTemplate = computed(() =>
+  templates.value.find(({ id }) => id === selectedTemplateId.value),
+)
 
 const options = computed(() => [
-  { value: '', label: t('components.PipeSetGenerator.selectSet'), disabled: true },
-  ...attributeSets.value.map(({ id, name }) => ({ value: id, label: name })),
+  { value: '', label: t('components.PipeSetGenerator.selectTemplate'), disabled: true },
+  ...templates.value.map(({ id, name }) => ({ value: id, label: name })),
 ])
+
+watch(templates, () => {
+  if (!selectedTemplate.value) selectedTemplateId.value = ''
+})
 
 const areaTypes = ['district', 'prefecture'] as const
 const areaType = ref<(typeof areaTypes)[number]>('district')
@@ -78,23 +67,6 @@ const prefectureResults = computed(() => {
   return prefectures.value.filter(({ label }) => normalizeQuery(label).includes(query))
 })
 
-const selectedSet = computed(() => attributeSets.value.find((set) => set.id === selectedId.value))
-
-const saveDisabled = computed(
-  () =>
-    isPipeSetBusy.value ||
-    isAttributeSetsFetching.value ||
-    isAttributeSetsError.value ||
-    !attributeSets.value.length,
-)
-const setInvalid = computed(
-  () => submitAttempted.value && !saveDisabled.value && !selectedSet.value,
-)
-
-watch(attributeSets, () => {
-  if (!selectedSet.value) selectedId.value = ''
-})
-
 const setArea = (next: District | Prefecture | null) => {
   if (area.value === next) return
 
@@ -106,72 +78,46 @@ watch(areaType, () => {
   setArea(null)
   prefectureSearch.value = ''
 })
-
-const save = () => {
-  if (saveDisabled.value) return
-
-  submitAttempted.value = true
-  nameTouched.value = true
-  if (nameError.value || !selectedSet.value || !area.value) return
-
-  submitAttempted.value = false
-  void createPipeSet({
-    name: name.value.trim(),
-    attributeSetId: selectedSet.value.id,
-    ...(areaType.value === 'district'
-      ? { districtId: area.value.code }
-      : { prefectureId: area.value.code }),
-  })
-}
 </script>
 
 <template>
-  <form class="generator" novalidate @submit.prevent="save">
-    <div class="set-picker">
-      <FormField :label="t('components.PipeSetGenerator.name')">
-        <input
-          class="text-input"
-          v-model="name"
-          :disabled="isPipeSetBusy"
-          :aria-invalid="Boolean(nameError) || undefined"
-          :aria-describedby="nameError ? `${id}-name-error` : undefined"
-          required
-          @blur="nameTouched = true"
-        />
-      </FormField>
-      <p v-if="nameError" :id="`${id}-name-error`" class="error" role="alert">
-        {{ nameError }}
-      </p>
-    </div>
-
-    <div class="set-picker">
-      <FormField :label="t('components.PipeSetGenerator.attributeSet')">
+  <div class="generator">
+    <div class="template-picker">
+      <FormField :label="t('components.PipeSetGenerator.template')">
         <SelectField
-          v-model="selectedId"
+          v-model="selectedTemplateId"
           :options="options"
-          :disabled="saveDisabled"
-          :aria-invalid="setInvalid || undefined"
-          :aria-describedby="setInvalid ? `${id}-set-error` : undefined"
-          required
+          :disabled="isTemplatesFetching || isTemplatesError || !templates.length"
         />
       </FormField>
-      <p v-if="isAttributeSetsFetching" role="status">
+      <p v-if="isTemplatesFetching" role="status">
         {{ t('components.PipeSetGenerator.loading') }}
       </p>
-      <p v-else-if="isAttributeSetsError" role="alert">
-        {{ t('components.PipeSetGenerator.loadFailed') }}
-      </p>
-      <p v-else-if="attributeSets.length === 0" role="status">
+      <template v-else-if="isTemplatesError">
+        <p class="error" role="alert">{{ t('components.PipeSetGenerator.loadFailed') }}</p>
+        <button type="button" @click="loadTemplates()">
+          {{ t('components.PipeSetGenerator.retry') }}
+        </button>
+      </template>
+      <p v-else-if="!templates.length" role="status">
         {{ t('components.PipeSetGenerator.empty') }}
       </p>
-      <p v-else-if="setInvalid" :id="`${id}-set-error`" class="error" role="alert">
-        {{ t('components.PipeSetGenerator.setRequired') }}
+      <p v-else-if="!selectedTemplate" role="status">
+        {{ t('components.PipeSetGenerator.unselected') }}
       </p>
     </div>
 
-    <AttributePreview v-if="selectedSet" :attributes="selectedSet.attributes" />
+    <template v-if="selectedTemplate">
+      <TemplateDefinitionPreview
+        v-if="selectedTemplate.definition"
+        :definition="selectedTemplate.definition"
+      />
+      <p v-else class="error" role="alert">
+        {{ t('components.PipeSetGenerator.invalidDefinition') }}
+      </p>
+    </template>
 
-    <fieldset class="area-types" :disabled="isPipeSetBusy">
+    <fieldset class="area-types">
       <legend>{{ t('components.PipeSetGenerator.areaType') }}</legend>
       <label v-for="type in areaTypes" :key="type">
         <input v-model="areaType" type="radio" :name="`${id}-area-type`" :value="type" />
@@ -181,8 +127,6 @@ const save = () => {
 
     <DistrictSearch
       v-if="areaType === 'district'"
-      :disabled="isPipeSetBusy"
-      :selection-required="submitAttempted && !area"
       @select="setArea"
       @clear-selection="setArea(null)"
     />
@@ -192,21 +136,14 @@ const save = () => {
       :results="prefectureResults"
       :loading="isPrefecturesFetching"
       :unavailable="isPrefecturesError"
-      :disabled="isPipeSetBusy"
-      :selection-required="submitAttempted && !area"
       @search="prefectureSearch = $event"
       @clear-search="prefectureSearch = ''"
       @select="setArea"
       @clear-selection="setArea(null)"
     />
 
-    <button class="save" type="submit" :disabled="saveDisabled">
-      {{ t('components.PipeSetGenerator.save') }}
-    </button>
-    <p v-if="pipeSetStatus !== 'idle'" role="status">
-      {{ t(`components.PipeSetGenerator.${pipeSetStatus}`) }}
-    </p>
-  </form>
+    <p>{{ t('components.PipeSetGenerator.generationUnavailable') }}</p>
+  </div>
 </template>
 
 <style scoped>
@@ -243,7 +180,7 @@ const save = () => {
   accent-color: var(--color-primary);
 }
 
-.set-picker {
+.template-picker {
   display: grid;
   gap: var(--space-xs);
 }
@@ -264,21 +201,12 @@ button {
   border-radius: var(--radius-md);
   cursor: pointer;
   font: var(--font-button);
+  background: var(--color-surface-card);
+  color: var(--color-ink);
 }
 
-.save {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.save:hover:not(:disabled) {
-  background: var(--color-primary-active);
-}
-
-.save:disabled {
-  background: var(--color-primary-disabled);
-  color: var(--color-body);
-  cursor: default;
+button:hover {
+  background: var(--color-surface-strong);
 }
 
 button:focus-visible {
