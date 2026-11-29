@@ -17,6 +17,16 @@ I got the idea from a couple of things I noticed at work:
 - [GNU Make](https://www.gnu.org/software/make/)
 - [Docker with Compose v2](https://docs.docker.com/compose/install/)
 
+For sample template analysis, create an API key in the [OpenAI dashboard](https://platform.openai.com/api-keys) and set it in the terminal where you run `make up`:
+
+```sh
+export OPENAI_API_KEY="your-api-key"
+```
+
+Docker Compose passes the key to the server and worker. If the app is already running, run `make up` again after setting the key.
+
+For more details, see the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart).
+
 1. For district search, copy the five `N03-20260101` files (`.shp`, `.shx`, `.dbf`, `.prj`, and `.cpg`) into `data/`. [Nationwide MLIT download](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html)
 2. From the repo root, run `make up`.
 3. Open [localhost:5173](http://localhost:5173).
