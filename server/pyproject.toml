@@ -9,6 +9,7 @@ dependencies = [
     "djangorestframework>=3.16,<4",
     "drf-spectacular>=0.28,<1",
     "duckdb==2.0.0",
+    "faker>=40.63.0",
     "openai>=2,<3",
     "psycopg[binary]>=3.2,<4",
     "pyarrow>=23,<30",

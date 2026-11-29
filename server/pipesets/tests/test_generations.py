@@ -202,11 +202,12 @@ def test_get_generation_status_returns_not_found(client, generation_id):
     assert client.get(f"/api/generations/{generation_id}/").status_code == 404
 
 
-def test_placeholder_generation_leaves_the_dataset_queued_without_entities(template):
+def test_invalid_saved_definition_fails_generation_without_entities(template):
     generation = Generation.objects.create(template=template, district_id="13101")
 
     generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
 
-    assert generation.status == "queued"
+    assert generation.status == "failed"
+    assert generation.failure_reason == "The saved template definition is invalid."
     assert not Entity.objects.exists()

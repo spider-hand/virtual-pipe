@@ -275,10 +275,10 @@ describe('generation submission', () => {
       true,
     ],
   ] as const)(
-    'should show feedback when generation is %s',
+    'should show feedback and only continue polling for an active generation: %s',
     async (_, response, message, role, busy) => {
       vi.useFakeTimers()
-      respondToGeneration(201, response)
+      const request = respondToGeneration(201, response)
       const wrapper = render()
       await selectGenerationInputs(wrapper, 'prefecture')
       await wrapper.get('form').trigger('submit')
@@ -286,6 +286,14 @@ describe('generation submission', () => {
       await vi.advanceTimersByTimeAsync(10_000)
       expect(wrapper.get(`[role="${role}"]`).text()).toBe(message)
       expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(busy)
+
+      const statusRequests = () =>
+        request.mock.calls.filter(([url]) => String(url) === `/api/generations/${generationId}/`)
+
+      const previousCount = statusRequests().length
+
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(statusRequests().length > previousCount).toBe(busy)
     },
   )
 
