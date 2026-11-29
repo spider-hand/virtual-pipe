@@ -34,7 +34,7 @@ def samples():
             "format": "csv",
             "source_row_count": 1001,
             "source_schema": None,
-            "column_names": ["id", "note", "created", "mystery"],
+            "column_names": ["id", "note", "created", "shape", "mystery"],
             "rows": [],
         },
         {
@@ -74,6 +74,16 @@ def result():
                             "min": "2026-01-01T00:00:00+09:00",
                             "max": "2026-01-02T00:00:00+09:00",
                             "timezone": "+09:00",
+                        },
+                    ),
+                    column(
+                        "shape",
+                        "geometry",
+                        {
+                            "kind": "geometry",
+                            "type": "Point",
+                            "encoding": "wkt",
+                            "crs": "EPSG:4326",
                         },
                     ),
                     column("mystery", rule={"kind": "choices", "values": ["a", "b"]}),
@@ -306,7 +316,7 @@ def test_unresolved_column_settings_are_rejected_with_their_location(
 def test_unresolved_geometry_settings_are_rejected_with_their_location(
     samples, result, setting, value
 ):
-    target = result["files"][0]["columns"][-1]
+    target = result["files"][0]["columns"][-2]
     target["value_type"] = "geometry"
     target["rule"] = {
         "kind": "geometry",
@@ -319,13 +329,13 @@ def test_unresolved_geometry_settings_are_rejected_with_their_location(
     with pytest.raises(ContractError) as error:
         validate_inference(Inference.model_validate(result), samples)
 
-    assert "assets.csv: mystery" in str(error.value)
+    assert "assets.csv: shape" in str(error.value)
     assert f"rule.{setting}" in str(error.value)
 
 
 @pytest.mark.parametrize("value_type", ["string", "geometry"])
 def test_geometry_types_and_rules_must_match(samples, result, value_type):
-    target = result["files"][0]["columns"][-1]
+    target = result["files"][0]["columns"][-2]
     target["value_type"] = value_type
     if value_type == "string":
         target["rule"] = {
@@ -334,6 +344,8 @@ def test_geometry_types_and_rules_must_match(samples, result, value_type):
             "encoding": "wkt",
             "crs": "EPSG:4326",
         }
+    else:
+        target["rule"] = {"kind": "choices", "values": ["a", "b"]}
 
     with pytest.raises(ContractError):
         validate_inference(Inference.model_validate(result), samples)
@@ -469,30 +481,16 @@ def test_sample_resource_limits_are_enforced(storage, monkeypatch, limit):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("geometry_count", [0, 1])
 def test_analysis_job_saves_results_once_and_preserves_uploads(
-    storage, result, settings, geometry_count
+    storage, result, settings
 ):
     settings.OPENAI_API_KEY = "test-key"
     template = Template.objects.create(name="Samples", file_count=1, status="queued")
     result["files"] = result["files"][:1]
     columns = result["files"][0]["columns"]
-    for index in range(geometry_count):
-        columns.append(
-            column(
-                f"shape_{index}",
-                "geometry",
-                {
-                    "kind": "geometry",
-                    "type": ["Point", "Polygon"][index],
-                    "encoding": ["wkt", "geojson"][index],
-                    "crs": ["EPSG:4326", "EPSG:3857"][index],
-                },
-            )
-        )
 
     header = ",".join(c["name"] for c in columns)
-    row = ",".join(["0001", "hello", "", "", *[""] * geometry_count])
+    row = ",".join(["0001", "hello", "", "POINT (139 35)", ""])
     stored_file(storage, template, "assets.csv", f"{header}\n{row}\n".encode())
     response = SimpleNamespace(
         status="completed",
@@ -516,7 +514,58 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
     storage.delete_object.assert_not_called()
 
 
-def test_foreign_key_columns_in_separate_files_are_accepted(samples, result):
+@pytest.mark.django_db
+@pytest.mark.parametrize("primary_key", [None, "asset_id"])
+@pytest.mark.parametrize("has_saved_definition", [False, True])
+def test_files_without_geometry_or_foreign_keys_fail_analysis_without_replacing_saved_results(
+    samples, result, settings, primary_key, has_saved_definition
+):
+    settings.OPENAI_API_KEY = "test-key"
+    definition = deepcopy(result) if has_saved_definition else None
+    metadata = {"model": "previous-model"} if has_saved_definition else {}
+    template = Template.objects.create(
+        name="Samples",
+        file_count=2,
+        status="queued",
+        definition=definition,
+        analysis_metadata=metadata,
+    )
+    result["files"][1]["primary_key"] = primary_key
+    result["files"][1]["columns"][0]["rule"] = {"kind": "sequence"}
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate(result),
+        model="test-model",
+        id="resp-test",
+    )
+    with (
+        patch("pipesets.tasks.template.load_samples", return_value=samples),
+        patch("pipesets.template_analysis.OpenAI") as factory,
+    ):
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+        analyze_template(str(template.id))
+
+    template.refresh_from_db()
+    assert template.status == "failed"
+    assert template.failure_reason == (
+        "A geometry column or foreign key column is required for equipment.parquet."
+    )
+    assert template.definition == definition
+    assert template.analysis_metadata == metadata
+
+
+@pytest.mark.parametrize("has_geometry", [False, True])
+def test_foreign_key_columns_in_separate_files_are_accepted(
+    samples, result, has_geometry
+):
+    if has_geometry:
+        result["files"][1]["columns"].append(
+            deepcopy(result["files"][0]["columns"][-2])
+        )
+        samples[1]["column_names"].append("shape")
+
     result["files"][1]["primary_key"] = "asset_id"
     result["files"].append(
         {
@@ -587,7 +636,10 @@ def test_multiple_foreign_key_columns_fail_analysis_without_replacing_saved_resu
 
 def test_geometry_columns_in_separate_files_are_accepted(samples, result):
     for file in result["files"]:
-        target = file["columns"][-1]
+        target = next(
+            (c for c in file["columns"] if c["value_type"] == "geometry"),
+            file["columns"][-1],
+        )
         target["value_type"] = "geometry"
         target["rule"] = {
             "kind": "geometry",
@@ -617,6 +669,7 @@ def test_multiple_geometry_columns_fail_analysis_without_replacing_saved_results
     )
     result["files"] = result["files"][:1]
     columns = result["files"][0]["columns"]
+    columns.remove(next(c for c in columns if c["value_type"] == "geometry"))
     geometry_names = [f"shape_{index}" for index in range(geometry_count)]
     for name in geometry_names:
         columns.append(
@@ -734,20 +787,11 @@ def test_analysis_ignores_jobs_that_are_not_queued(status):
         ("integer", {"kind": "sequence"}),
     ],
 )
-def test_supported_generation_rules_are_accepted(value_type, rule):
-    inference = Inference.model_validate(
-        {
-            "files": [
-                {
-                    "filename": "data.csv",
-                    "columns": [column("value", value_type, rule)],
-                    "primary_key": None,
-                }
-            ],
-        }
-    )
+def test_supported_generation_rules_are_accepted(value_type, rule, samples, result):
+    result["files"][0]["columns"][1] = column("note", value_type, rule)
+    inference = Inference.model_validate(result)
 
-    validate_inference(inference, [{"filename": "data.csv", "column_names": ["value"]}])
+    validate_inference(inference, samples)
 
 
 @pytest.mark.parametrize(
@@ -770,20 +814,11 @@ def test_supported_generation_rules_are_accepted(value_type, rule):
         ),
     ],
 )
-def test_equal_range_bounds_are_accepted(value_type, rule):
-    inference = Inference.model_validate(
-        {
-            "files": [
-                {
-                    "filename": "data.csv",
-                    "columns": [column("value", value_type, rule)],
-                    "primary_key": None,
-                }
-            ],
-        }
-    )
+def test_equal_range_bounds_are_accepted(value_type, rule, samples, result):
+    result["files"][0]["columns"][1] = column("note", value_type, rule)
+    inference = Inference.model_validate(result)
 
-    validate_inference(inference, [{"filename": "data.csv", "column_names": ["value"]}])
+    validate_inference(inference, samples)
 
 
 @pytest.mark.parametrize(
@@ -817,23 +852,12 @@ def test_equal_range_bounds_are_accepted(value_type, rule):
         ),
     ],
 )
-def test_invalid_generation_settings_are_rejected(value_type, rule):
-    inference = Inference.model_validate(
-        {
-            "files": [
-                {
-                    "filename": "data.csv",
-                    "columns": [column("value", value_type, rule)],
-                    "primary_key": None,
-                }
-            ],
-        }
-    )
+def test_invalid_generation_settings_are_rejected(value_type, rule, samples, result):
+    result["files"][0]["columns"][1] = column("note", value_type, rule)
+    inference = Inference.model_validate(result)
 
     with pytest.raises((ValueError, ArithmeticError)):
-        validate_inference(
-            inference, [{"filename": "data.csv", "column_names": ["value"]}]
-        )
+        validate_inference(inference, samples)
 
 
 @pytest.mark.parametrize("first_status", [200, 429])

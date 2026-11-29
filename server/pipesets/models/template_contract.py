@@ -258,6 +258,11 @@ def validate_inference(inference, samples):
                 if lower > upper:
                     raise ContractError("Invalid timestamp range.")
 
+        if not geometry_columns and not foreign_key_columns:
+            raise ContractError(
+                f"A geometry column or foreign key column is required for {file.filename}."
+            )
+
     pending = set(dependencies)
     while pending:
         ready = {name for name in pending if not dependencies[name] & pending}
