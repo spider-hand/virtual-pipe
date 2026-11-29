@@ -36,6 +36,10 @@ A local tool that generates synthetic pipe datasets from OpenStreetMap roads. Us
 ### Backend
 
 - The endpoint structure should be aligned with REST API architecture.
+- Mirror implementation directories under each app's `tests/` directory, using one test file per implementation module by default (e.g., `template.py` → `tests/test_template.py`).
+- Split view tests by endpoint or operation. Split other modules' tests only when their size or distinct testing responsibilities justify separate files. Group split files in a directory named after the implementation module (e.g., `views/generation.py` → `tests/views/generation/test_create.py` and `test_export.py`).
+- Place tests according to their entry point: HTTP requests under `tests/views/`, direct task execution under `tests/tasks/`, and direct calls to other modules under their mirrored paths.
+- Keep fixtures local to their test file, or in the nearest shared `conftest.py` when used by multiple test files.
 - Name test cases after the behavior they verify, such as `test_create_user_raises_conflict_when_email_already_exists`, and avoid vague names.
 - Always use `pytest.mark.parametrize` when multiple meaningful inputs exercise the same behavior.
 - Always update OpenAPI schema with `drf-spectacular` after updating API and run `pnpm generate:api` at `client/` and update API client.
