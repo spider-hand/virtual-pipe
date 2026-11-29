@@ -1,0 +1,46 @@
+from pathlib import PurePosixPath
+
+from rest_framework import serializers
+
+from pipesets.models.template import Template
+from pipesets.serializers.pipeset import TextField
+
+
+class TemplateCreateSerializer(serializers.Serializer):
+    name = TextField(max_length=255)
+    filenames = serializers.ListField(
+        child=TextField(max_length=255, trim_whitespace=False),
+        min_length=1,
+        max_length=20,
+    )
+
+    def validate_filenames(self, filenames):
+        for filename in filenames:
+            if (
+                "/" in filename
+                or "\\" in filename
+                or any(ord(c) < 32 or ord(c) == 127 for c in filename)
+                or PurePosixPath(filename).suffix.lower() not in {".csv", ".parquet"}
+            ):
+                raise serializers.ValidationError(
+                    "Use CSV or Parquet filenames without paths or control characters."
+                )
+
+        if len(set(filenames)) != len(filenames):
+            raise serializers.ValidationError("Filenames must be unique.")
+
+        return filenames
+
+
+class TemplateUploadSerializer(serializers.Serializer):
+    filename = serializers.CharField()
+    url = serializers.URLField()
+
+
+class TemplateCreatedSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    status = serializers.ChoiceField(choices=Template.Status.choices)
+    file_count = serializers.IntegerField()
+    expires_in = serializers.IntegerField(help_text="Upload URL lifetime in seconds.")
+    uploads = TemplateUploadSerializer(many=True)

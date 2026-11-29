@@ -4,6 +4,7 @@ apis/HealthApi.ts
 apis/PipesetsApi.ts
 apis/PrefecturesApi.ts
 apis/RoadDataApi.ts
+apis/TemplatesApi.ts
 apis/index.ts
 index.ts
 models/AttributeDefinition.ts
@@ -41,5 +42,9 @@ models/RoadDataSetupStatusEnum.ts
 models/StatusEnum.ts
 models/StringAttribute.ts
 models/StringAttributeTypeEnum.ts
+models/TemplateCreate.ts
+models/TemplateCreated.ts
+models/TemplateStatusEnum.ts
+models/TemplateUpload.ts
 models/index.ts
 runtime.ts

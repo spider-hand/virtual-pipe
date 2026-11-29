@@ -8,8 +8,10 @@ from pipesets.views.pipeset import (
     pipesets,
 )
 from pipesets.views.road import road_data, road_data_setups
+from pipesets.views.template import templates
 
 urlpatterns = [
+    path("templates/", templates, name="templates"),
     path("road-data/", road_data, name="road-data"),
     path("road-data/setups/", road_data_setups, name="road-data-setups"),
     path("attribute-sets/", attribute_sets, name="attribute-sets"),

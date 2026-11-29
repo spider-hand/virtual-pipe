@@ -1,6 +1,6 @@
 # Generate synthetic datasets from sample-derived templates
 
-Status: Implementation not started.
+Status: Upload storage foundation implemented; template inference and generation not started.
 
 ## Objective
 
@@ -20,7 +20,7 @@ A template describes each output file's name, format, ordered columns, value typ
 - Validate the returned template's executable structure: supported rules, valid ranges, existing reference targets, compatible key types, and acyclic dependencies. Save the result as the initial template, which users can edit. Inference accuracy is best-effort and limited to the supplied rows.
 - Record original and submitted row counts, prompt version, and model identifier. Original row counts drive generation counts; use a streaming record count for CSV when needed.
 - Use Celery for asynchronous analysis with status and error reporting. Configure the OpenAI key and model through backend/worker environment variables.
-- Bound file count, upload size, serialized input size, and API timeouts. Report oversized inputs clearly and clean up temporary uploads on success and failure.
+- Bound file count, upload size, serialized input size, and API timeouts. Report oversized inputs clearly. Stored uploads are retained until explicitly deleted.
 
 ### Generation defaults
 
@@ -45,6 +45,14 @@ Composite keys, cyclic references, non-key column correlations, sample-derived c
 
 ## Implementation milestones
 
+### 0. Store sample uploads
+
+- [x] Configure persistent RustFS storage, a private sample bucket, and local browser CORS.
+- [x] Create an initial template record with a user-supplied name, `uploading` status, and expected file count, and issue presigned PUT URLs for CSV/Parquet files under `{template_id}/`.
+- [x] Keep the model in the initial migration, update OpenAPI and the generated client.
+
+This slice does not implement frontend uploads, completion notifications, parsing, or analysis. Files remain until explicitly deleted.
+
 ### 1. Define and persist editable templates
 
 - [ ] Define the versioned template contract and supported column generation rules, reusing existing attribute-generation behavior where appropriate.
@@ -56,12 +64,13 @@ Completion: a hand-authored multi-file template can be saved, edited, and retrie
 
 ### 2. Analyze uploads and infer templates
 
-- [ ] Add grouped multipart uploads, local first-1,000-row parsing and serialization for CSV/Parquet, original row counts, and asynchronous analysis jobs using Celery.
+- [ ] Add a RustFS object-created webhook. Compare stored objects under `{template_id}/` with the expected file count and atomically transition the template state before enqueueing analysis to avoid duplicate notification processing. No periodic reconciliation or automatic queue recovery is required for this local tool.
+- [ ] Read grouped uploads from RustFS, parse and serialize the first 1,000 rows of CSV/Parquet locally, retain original row counts, and run asynchronous analysis jobs using Celery.
 - [ ] Define the inference prompt and structured result contract for column rules, PK/FK assignments, and geometry interpretation.
 - [ ] Integrate the OpenAI Responses API and backend/worker configuration. Validate and save returned templates with analysis metadata.
-- [ ] Set upload/input-size limits and temporary-upload cleanup behavior. Handle malformed files, unsupported representations, queue failure, missing credentials, provider refusal, incomplete responses, timeouts, and rate limits with actionable errors and bounded retries for transient failures.
+- [ ] Set upload/input-size limits. Handle malformed files, unsupported representations, queue failure, missing credentials, provider refusal, incomplete responses, timeouts, and rate limits with actionable errors and bounded retries for transient failures.
 
-Completion: a mixed CSV/Parquet group produces a retrievable editable template using at most 1,000 data records per file while retaining original row counts, Japanese text, leading-zero IDs, decimal precision, nulls, and multiline CSV cells. Empty files and oversized inputs have defined outcomes. Mocked API responses verify that valid assignments are saved, invalid/incomplete outputs and provider failures are reported, temporary files are cleaned up, and retries do not create duplicate templates.
+Completion: a mixed CSV/Parquet group produces a retrievable editable template using at most 1,000 data records per file while retaining original row counts, Japanese text, leading-zero IDs, decimal precision, nulls, and multiline CSV cells. Empty files and oversized inputs have defined outcomes. Mocked API responses verify that valid assignments are saved, invalid/incomplete outputs and provider failures are reported, stored inputs remain available, and retries do not create duplicate templates.
 
 ### 3. Generate related datasets from templates
 
@@ -87,7 +96,7 @@ Completion: users can upload samples, inspect/edit and revisit a template after 
 - [ ] Export all declared files together in a ZIP, preserving supported filenames, per-file CSV/Parquet formats, ordered columns, types, nulls, and geometry representations. Handle unsafe or colliding filenames explicitly.
 - [ ] Verify generated PK/FK integrity and read exported files back to check their contracts.
 - [ ] Preserve existing dataset viewing and legacy exports; verify later template edits cannot alter historical output.
-- [ ] Document OpenAI environment configuration, external transmission of sampled rows, the 1,000-row policy and accepted inference limitations, supported file/geometry representations, template editing, resource limits, and temporary-upload cleanup.
+- [ ] Document OpenAI environment configuration, external transmission of sampled rows, the 1,000-row policy and accepted inference limitations, supported file/geometry representations, template editing, resource limits, and explicit upload deletion.
 - [ ] Run a manual end-to-end smoke test with non-sensitive samples and a configured OpenAI account. Verify template editing, generation, and export work without API access once a template exists.
 
 Completion: upload-to-export works for the representative multi-file group. Reading the ZIP contents back confirms filenames, formats, ordered schemas, values, and references. Existing downloads remain usable, template edits leave historical exports unchanged, and supported-format limits are documented.

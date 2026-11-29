@@ -16,6 +16,30 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
+            name="Template",
+            fields=[
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4,
+                        editable=False,
+                        primary_key=True,
+                        serialize=False,
+                    ),
+                ),
+                ("name", models.CharField(max_length=255)),
+                (
+                    "status",
+                    models.CharField(
+                        choices=[("uploading", "Uploading")],
+                        default="uploading",
+                        max_length=16,
+                    ),
+                ),
+                ("file_count", models.PositiveIntegerField()),
+            ],
+        ),
+        migrations.CreateModel(
             name="RoadDataSetup",
             fields=[
                 (

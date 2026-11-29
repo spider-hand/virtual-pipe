@@ -35,3 +35,7 @@ export * from './RoadDataSetupStatusEnum';
 export * from './StatusEnum';
 export * from './StringAttribute';
 export * from './StringAttributeTypeEnum';
+export * from './TemplateCreate';
+export * from './TemplateCreated';
+export * from './TemplateStatusEnum';
+export * from './TemplateUpload';

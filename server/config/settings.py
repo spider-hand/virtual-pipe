@@ -126,6 +126,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Virtual Pipe API",
     "VERSION": "0.1.0",
     "ENUM_NAME_OVERRIDES": {
+        "TemplateStatusEnum": "pipesets.models.Template.Status",
         "PipeSetStatusEnum": "pipesets.models.PipeSet.Status",
         "StatusEnum": ["ok"],
         "RoadDataRegionEnum": "pipesets.road_data.REGIONS",
@@ -140,3 +141,14 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
     "socket_timeout": 2,
 }
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
+
+STORAGE_ENDPOINT = os.environ.get("STORAGE_ENDPOINT", "http://127.0.0.1:9000")
+STORAGE_PUBLIC_ENDPOINT = os.environ.get(
+    "STORAGE_PUBLIC_ENDPOINT", "http://localhost:9000"
+)
+STORAGE_ACCESS_KEY = os.environ.get("STORAGE_ACCESS_KEY", "virtual-pipe")
+STORAGE_SECRET_KEY = os.environ.get("STORAGE_SECRET_KEY", "virtual-pipe-local-storage")
+STORAGE_REGION = "us-east-1"
+STORAGE_BUCKET = "template-samples"
+STORAGE_UPLOAD_URL_TTL = 900

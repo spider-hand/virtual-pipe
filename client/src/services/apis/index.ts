@@ -6,3 +6,4 @@ export * from './HealthApi';
 export * from './PipesetsApi';
 export * from './PrefecturesApi';
 export * from './RoadDataApi';
+export * from './TemplatesApi';

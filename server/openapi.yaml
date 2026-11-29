@@ -282,6 +282,36 @@ paths:
           description: A setup is already active or the region is already active.
         '503':
           description: The setup queue is unavailable.
+  /api/templates/:
+    post:
+      operationId: createTemplate
+      tags:
+      - templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TemplateCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TemplateCreate'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateCreated'
+          description: ''
+        '400':
+          description: Invalid template name or sample filenames.
+        '503':
+          description: Upload URL signing is unavailable.
 components:
   schemas:
     AttributeDefinition:
@@ -740,3 +770,61 @@ components:
       - string
       type: string
       description: '* `string` - string'
+    TemplateCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        filenames:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+          maxItems: 20
+          minItems: 1
+      required:
+      - filenames
+      - name
+    TemplateCreated:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/TemplateStatusEnum'
+        file_count:
+          type: integer
+        expires_in:
+          type: integer
+          description: Upload URL lifetime in seconds.
+        uploads:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateUpload'
+      required:
+      - expires_in
+      - file_count
+      - id
+      - name
+      - status
+      - uploads
+    TemplateStatusEnum:
+      enum:
+      - uploading
+      type: string
+      description: '* `uploading` - Uploading'
+    TemplateUpload:
+      type: object
+      properties:
+        filename:
+          type: string
+        url:
+          type: string
+          format: uri
+      required:
+      - filename
+      - url
