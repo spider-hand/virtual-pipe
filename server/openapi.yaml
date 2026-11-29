@@ -881,11 +881,15 @@ components:
       enum:
       - uploading
       - queued
+      - analyzing
+      - succeeded
       - failed
       type: string
       description: |-
         * `uploading` - Uploading
         * `queued` - Queued
+        * `analyzing` - Analyzing
+        * `succeeded` - Succeeded
         * `failed` - Failed
     TemplateUpload:
       type: object

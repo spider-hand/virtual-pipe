@@ -153,3 +153,7 @@ STORAGE_REGION = "us-east-1"
 STORAGE_BUCKET = "template-samples"
 STORAGE_UPLOAD_URL_TTL = 900
 STORAGE_WEBHOOK_TOKEN = os.environ.get("STORAGE_WEBHOOK_TOKEN", "")
+
+
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.1-sol")

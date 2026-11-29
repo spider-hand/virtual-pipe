@@ -1,0 +1,253 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ConfigDict
+
+
+class ContractError(ValueError):
+    pass
+
+
+def timestamp_value(value, zone):
+    parsed = datetime.fromisoformat(value)
+    if (zone is None) != (parsed.tzinfo is None):
+        raise ContractError("Timestamp timezone settings do not match the bounds.")
+
+    if zone is not None:
+        if zone.startswith(("+", "-")):
+            expected = datetime.fromisoformat("2000-01-01T00:00:00" + zone).utcoffset()
+        else:
+            expected = parsed.astimezone(ZoneInfo(zone)).utcoffset()
+
+        if parsed.utcoffset() != expected:
+            raise ContractError("Timestamp offset does not match its timezone.")
+
+    return parsed
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Choices(Contract):
+    kind: Literal["choices"]
+    values: list[str]
+
+
+class IntegerRange(Contract):
+    kind: Literal["integer_range"]
+    min: str
+    max: str
+
+
+class DecimalRange(Contract):
+    kind: Literal["decimal_range"]
+    min: str
+    max: str
+    scale: int
+
+
+class DateRange(Contract):
+    kind: Literal["date_range"]
+    min: str
+    max: str
+
+
+class TimestampRange(Contract):
+    kind: Literal["timestamp_range"]
+    min: str
+    max: str
+    timezone: str | None
+
+
+class Sequence(Contract):
+    kind: Literal["sequence"]
+
+
+class Faker(Contract):
+    kind: Literal["faker"]
+    provider: Literal["text", "name", "address", "company", "email", "phone"]
+    locale: Literal["ja_JP", "en_US"]
+
+
+class ForeignKey(Contract):
+    kind: Literal["foreign_key"]
+    filename: str
+    column: str
+
+
+class BooleanRule(Contract):
+    kind: Literal["boolean"]
+
+
+class UUIDRule(Contract):
+    kind: Literal["uuid"]
+
+
+class GeometryRule(Contract):
+    kind: Literal["geometry"]
+
+
+class Column(Contract):
+    name: str
+    value_type: Literal[
+        "string",
+        "integer",
+        "decimal",
+        "boolean",
+        "date",
+        "timestamp",
+        "geometry",
+        "unknown",
+    ]
+    nullable: bool | None
+    rule: (
+        Choices
+        | IntegerRange
+        | DecimalRange
+        | DateRange
+        | TimestampRange
+        | Sequence
+        | Faker
+        | ForeignKey
+        | BooleanRule
+        | UUIDRule
+        | GeometryRule
+        | None
+    )
+
+
+class Geometry(Contract):
+    column: str
+    type: Literal["Point", "LineString", "Polygon"] | None
+    encoding: Literal["wkt", "ewkt", "wkb", "hex_wkb", "geojson"] | None
+    crs: str | None
+
+
+class InferredFile(Contract):
+    filename: str
+    columns: list[Column]
+    primary_key: str | None
+    geometry: Geometry | None
+
+
+class Inference(Contract):
+    files: list[InferredFile]
+
+
+def validate_inference(inference, samples):
+    if [f.filename for f in inference.files] != [s["filename"] for s in samples]:
+        raise ContractError(
+            "Analysis filenames must match the supplied files in order."
+        )
+
+    files = {f.filename: f for f in inference.files}
+    dependencies = {name: set() for name in files}
+    allowed = {
+        "choices": {"string", "integer", "decimal", "boolean", "date", "timestamp"},
+        "integer_range": {"integer"},
+        "decimal_range": {"decimal"},
+        "date_range": {"date"},
+        "timestamp_range": {"timestamp"},
+        "sequence": {"integer", "string"},
+        "uuid": {"string"},
+        "faker": {"string"},
+        "boolean": {"boolean"},
+        "geometry": {"geometry"},
+    }
+
+    for file, sample in zip(inference.files, samples, strict=True):
+        columns = {c.name: c for c in file.columns}
+        if [c.name for c in file.columns] != sample["column_names"]:
+            raise ContractError(f"Column names or order do not match: {file.filename}.")
+
+        if file.primary_key is not None:
+            key = columns.get(file.primary_key)
+            if (
+                key is None
+                or key.value_type not in {"string", "integer"}
+                or key.nullable is True
+            ):
+                raise ContractError(f"Invalid primary key: {file.filename}.")
+
+        if file.geometry is not None:
+            column = columns.get(file.geometry.column)
+            if column is None or column.value_type != "geometry":
+                raise ContractError(f"Invalid geometry column: {file.filename}.")
+
+        for column in file.columns:
+            rule = column.rule
+            if rule is None:
+                continue
+
+            if rule.kind == "foreign_key":
+                target_file = files.get(rule.filename)
+                target = (
+                    next(
+                        (c for c in target_file.columns if c.name == rule.column), None
+                    )
+                    if target_file
+                    else None
+                )
+                if (
+                    target is None
+                    or target_file.primary_key != rule.column
+                    or target.value_type != column.value_type
+                    or column.value_type not in {"string", "integer"}
+                ):
+                    raise ContractError(
+                        "Foreign keys must reference a compatible primary key."
+                    )
+
+                dependencies[file.filename].add(rule.filename)
+                continue
+
+            if column.value_type not in allowed[rule.kind]:
+                raise ContractError(f"Incompatible rule for column: {column.name}.")
+
+            if rule.kind == "choices" and not rule.values:
+                raise ContractError("Choices must not be empty.")
+
+            if rule.kind in {"integer_range", "decimal_range"}:
+                lower, upper = Decimal(rule.min), Decimal(rule.max)
+                if not lower.is_finite() or not upper.is_finite() or lower > upper:
+                    raise ContractError("Invalid numeric range.")
+
+                if rule.kind == "integer_range" and any(
+                    v != v.to_integral_value() for v in (lower, upper)
+                ):
+                    raise ContractError("Integer bounds must be integers.")
+
+                if rule.kind == "decimal_range" and (
+                    rule.scale < 0
+                    or any(-v.as_tuple().exponent > rule.scale for v in (lower, upper))
+                ):
+                    raise ContractError("Decimal bounds exceed the declared scale.")
+
+            if rule.kind == "date_range" and date.fromisoformat(
+                rule.min
+            ) > date.fromisoformat(rule.max):
+                raise ContractError("Invalid date range.")
+
+            if rule.kind == "timestamp_range":
+                lower = timestamp_value(rule.min, rule.timezone)
+                upper = timestamp_value(rule.max, rule.timezone)
+                if lower > upper:
+                    raise ContractError("Invalid timestamp range.")
+
+            if rule.kind == "geometry" and (
+                file.geometry is None or file.geometry.column != column.name
+            ):
+                raise ContractError(
+                    "Geometry rule requires matching geometry settings."
+                )
+
+    pending = set(dependencies)
+    while pending:
+        ready = {name for name in pending if not dependencies[name] & pending}
+        if not ready:
+            raise ContractError("Cyclic foreign key dependencies are unsupported.")
+
+        pending -= ready

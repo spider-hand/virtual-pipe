@@ -7,6 +7,8 @@ x-postgres-environment: &postgres-environment
 
 x-server-environment: &server-environment
   <<: *postgres-environment
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-sol}
   CELERY_BROKER_URL: redis://redis:6379/0
   STORAGE_ENDPOINT: http://rustfs:9000
   STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}

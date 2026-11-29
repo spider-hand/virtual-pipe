@@ -34,6 +34,8 @@ class Migration(migrations.Migration):
                         choices=[
                             ("uploading", "Uploading"),
                             ("queued", "Queued"),
+                            ("analyzing", "Analyzing"),
+                            ("succeeded", "Succeeded"),
                             ("failed", "Failed"),
                         ],
                         default="uploading",
@@ -41,6 +43,8 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 ("file_count", models.PositiveIntegerField()),
+                ("definition", models.JSONField(null=True, blank=True)),
+                ("analysis_metadata", models.JSONField(default=dict, blank=True)),
                 ("failure_reason", models.TextField(blank=True)),
             ],
         ),
