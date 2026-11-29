@@ -68,6 +68,7 @@ export const useGenerationsQuery = () => {
   onScopeDispose(() => controller.abort())
 
   return {
+    generation: data,
     generationStatus,
     generationFailureReason: computed(() => data.value?.failureReason ?? ''),
     isGenerationPending: isPending,

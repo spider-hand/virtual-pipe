@@ -1,5 +1,6 @@
 {
   "components": {
+    "EntityLayerControl": { "title": "Generated entities" },
     "RoadDataStatus": {
       "roadDataRegion": "Road data region",
       "unknownRegion": "Unknown",

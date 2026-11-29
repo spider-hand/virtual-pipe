@@ -11,6 +11,7 @@ import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import { useTemplatesQuery } from '@/composables/useTemplatesQuery'
 import { usePrefecturesQuery } from '@/composables/usePrefecturesQuery'
 import type { District, Prefecture } from '@/services'
+import type { GenerationMapResult } from '@/types/generationMap'
 import { isLatinQuery, normalizeLatinQuery } from '@/utils/areaSearch'
 
 const { t } = useI18n({ useScope: 'global' })
@@ -19,6 +20,7 @@ const props = defineProps<{ active: boolean }>()
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
+  generationComplete: [result: GenerationMapResult]
 }>()
 
 const id = useId()
@@ -27,8 +29,13 @@ const { templates, isTemplatesFetching, isTemplatesError, loadTemplates } = useT
   toRef(() => props.active),
 )
 
-const { generationStatus, generationFailureReason, isGenerationBusy, createGeneration } =
-  useGenerationsQuery()
+const {
+  generation,
+  generationStatus,
+  generationFailureReason,
+  isGenerationBusy,
+  createGeneration,
+} = useGenerationsQuery()
 
 const selectedTemplateId = ref('')
 
@@ -57,8 +64,25 @@ const canCreateGeneration = computed(
   () => Boolean(selectedTemplate.value?.definition && area.value) && !isGenerationBusy.value,
 )
 
+let submittedFiles: string[] = []
+
+let notifiedGenerationId = ''
+
+watch(generation, (value) => {
+  if (value?.status !== 'succeeded' || value.id === notifiedGenerationId) return
+
+  notifiedGenerationId = value.id
+  emit('generationComplete', { generationId: value.id, files: [...submittedFiles] })
+})
+
 const submit = () => {
-  if (!canCreateGeneration.value || !area.value) return
+  const definition = selectedTemplate.value?.definition
+
+  if (!canCreateGeneration.value || !area.value || !definition) return
+
+  submittedFiles = definition.files
+    .filter(({ columns }) => columns.some(({ rule }) => rule.kind === 'geometry'))
+    .map(({ filename }) => filename)
 
   void createGeneration({
     templateId: selectedTemplateId.value,

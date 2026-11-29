@@ -1,5 +1,6 @@
 {
   "components": {
+    "EntityLayerControl": { "title": "生成結果" },
     "RoadDataStatus": {
       "roadDataRegion": "道路データの地域",
       "unknownRegion": "不明",

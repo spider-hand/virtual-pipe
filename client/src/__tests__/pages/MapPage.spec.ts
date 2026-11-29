@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '@/App.vue'
 import MapPage from '@/pages/MapPage.vue'
+import MapComponent from '@/components/Map.vue'
+import PipeSidebar from '@/components/PipeSidebar.vue'
+import { ENTITY_COLORS } from '@/constants/entityColors'
 import { router } from '@/router'
 import { createTestPlugins } from '@/__tests__/testSetup'
 
@@ -137,6 +140,48 @@ describe('MapPage', () => {
     await flushPromises()
     expect(createMap).toHaveBeenCalledTimes(1)
 
+    wrapper.unmount()
+  })
+})
+
+describe('generation result visibility', () => {
+  it('should show the latest successful result with stable colors and reset checks on replacement', async () => {
+    const wrapper = mount(MapPage, {
+      global: {
+        stubs: { Map: true, PipeSidebar: true, RoadDataStatus: true },
+        plugins: createTestPlugins(),
+      },
+    })
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+
+    const files = Array.from({ length: 13 }, (_, index) => `file-${index}.csv`)
+    wrapper
+      .getComponent(PipeSidebar)
+      .vm.$emit('generationComplete', { generationId: 'first', files })
+    await flushPromises()
+    const map = wrapper.getComponent(MapComponent)
+    const initialLayers = map.props('entityLayers')!
+    expect(initialLayers.map(({ color }) => color)).toEqual([...ENTITY_COLORS, ENTITY_COLORS[0]])
+    expect(initialLayers.every(({ visible }) => visible)).toBe(true)
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(13)
+
+    await wrapper.get('input[type="checkbox"]').setValue(false)
+    expect(map.props('entityLayers')?.[0]).toEqual({
+      file: files[0],
+      color: ENTITY_COLORS[0],
+      visible: false,
+    })
+    expect(map.props('generationResult')?.generationId).toBe('first')
+
+    wrapper
+      .getComponent(PipeSidebar)
+      .vm.$emit('generationComplete', { generationId: 'second', files: ['new.csv'] })
+    await flushPromises()
+    expect(map.props('generationResult')?.generationId).toBe('second')
+    expect(map.props('entityLayers')).toEqual([
+      { file: 'new.csv', color: ENTITY_COLORS[0], visible: true },
+    ])
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(1)
     wrapper.unmount()
   })
 })

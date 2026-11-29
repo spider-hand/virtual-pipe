@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import TemplateUploadForm from '@/components/TemplateUploadForm.vue'
 import GenerationForm from '@/components/GenerationForm.vue'
 import type { District, Prefecture } from '@/services'
+import type { GenerationMapResult } from '@/types/generationMap'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -13,6 +14,7 @@ const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
+  generationComplete: [result: GenerationMapResult]
 }>()
 
 const tabs = ['templates', 'generate'] as const
@@ -130,6 +132,7 @@ const moveTab = async (event: KeyboardEvent) => {
         <GenerationForm
           :active="open && activeTab === 'generate'"
           @area-change="emit('areaChange', $event)"
+          @generation-complete="emit('generationComplete', $event)"
         />
       </div>
     </aside>

@@ -290,12 +290,70 @@ describe('generation submission', () => {
       const statusRequests = () =>
         request.mock.calls.filter(([url]) => String(url) === `/api/generations/${generationId}/`)
 
+      expect(wrapper.emitted('generationComplete') ?? []).toEqual(
+        message === 'Generation complete.' ? [[{ generationId, files: ['管路.csv'] }]] : [],
+      )
+
       const previousCount = statusRequests().length
 
       await vi.advanceTimersByTimeAsync(30_000)
       expect(statusRequests().length > previousCount).toBe(busy)
+      expect(wrapper.emitted('generationComplete') ?? []).toHaveLength(
+        message === 'Generation complete.' ? 1 : 0,
+      )
     },
   )
+
+  it('should keep the submitted file list when the template is refreshed during generation', async () => {
+    vi.useFakeTimers()
+    const request = respondToGeneration(201, () =>
+      Response.json({ id: generationId, status: 'succeeded' }),
+    )
+    const wrapper = render()
+    await selectGenerationInputs(wrapper, 'prefecture')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    request.mockImplementation(async (url) => {
+      if (String(url).startsWith('/api/templates/')) return Response.json([])
+      if (String(url).startsWith('/api/prefectures/')) return Response.json([prefecture])
+      return Response.json({ id: generationId, status: 'succeeded' })
+    })
+    await wrapper.setProps({ active: false })
+    await wrapper.setProps({ active: true })
+    await flushPromises()
+    expect(wrapper.get('select').element.value).toBe('')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(wrapper.emitted('generationComplete')).toEqual([[{ generationId, files: ['管路.csv'] }]])
+  })
+
+  it('should keep the last published result while another generation queues or fails', async () => {
+    vi.useFakeTimers()
+    const request = respondToGeneration(201, () =>
+      Response.json({ id: generationId, status: 'succeeded' }),
+    )
+    const wrapper = render()
+    await selectGenerationInputs(wrapper, 'prefecture')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(10_000)
+    const published = [[{ generationId, files: ['管路.csv'] }]]
+    expect(wrapper.emitted('generationComplete')).toEqual(published)
+
+    const nextId = '64fa4d36-c9da-418a-9725-f3608c27964d'
+    request.mockImplementation(async (_, init) =>
+      Response.json({
+        id: nextId,
+        status: init?.method === 'POST' ? 'queued' : 'failed',
+      }),
+    )
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe('Waiting for generation…')
+    expect(wrapper.emitted('generationComplete')).toEqual(published)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(wrapper.get('[role="alert"]').text()).toBe('Generation failed.')
+    expect(wrapper.emitted('generationComplete')).toEqual(published)
+  })
 
   it('should allow submitting again after creation fails', async () => {
     vi.useFakeTimers()

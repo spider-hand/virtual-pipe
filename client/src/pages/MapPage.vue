@@ -2,9 +2,12 @@
 import { ref, shallowRef, useTemplateRef } from 'vue'
 
 import Map from '@/components/Map.vue'
+import EntityLayerControl from '@/components/EntityLayerControl.vue'
 import PipeSidebar from '@/components/PipeSidebar.vue'
 import RoadDataStatus from '@/components/RoadDataStatus.vue'
 import type { District, Prefecture } from '@/services'
+import { ENTITY_COLORS } from '@/constants/entityColors'
+import type { EntityMapLayer, GenerationMapResult } from '@/types/generationMap'
 
 defineOptions({ name: 'MapPage' })
 
@@ -15,6 +18,19 @@ const topControls = useTemplateRef<HTMLDivElement>('topControls')
 const sidebarOpen = ref(true)
 
 const areaBounds = shallowRef<number[] | null>(null)
+
+const generationResult = shallowRef<GenerationMapResult | null>(null)
+
+const entityLayers = ref<EntityMapLayer[]>([])
+
+const showGeneration = (result: GenerationMapResult) => {
+  generationResult.value = result
+  entityLayers.value = result.files.map((file, index) => ({
+    file,
+    color: ENTITY_COLORS[index % ENTITY_COLORS.length]!,
+    visible: true,
+  }))
+}
 
 const getFitPadding = (width: number, height: number) => {
   const sidebar = mapTools.value?.querySelector('aside')?.getBoundingClientRect()
@@ -41,12 +57,23 @@ const selectArea = (area: District | Prefecture | null) => {
 
 <template>
   <div class="map-layout">
-    <Map :area-bounds="areaBounds" :get-fit-padding="getFitPadding" />
+    <Map
+      :area-bounds="areaBounds"
+      :get-fit-padding="getFitPadding"
+      :generation-result="generationResult"
+      :entity-layers="entityLayers"
+    />
     <div ref="mapTools" class="map-tools">
       <div ref="topControls" class="top-controls">
         <RoadDataStatus />
+        <EntityLayerControl v-if="generationResult" v-model="entityLayers" />
       </div>
-      <PipeSidebar v-model:open="sidebarOpen" class="pipe-tools" @area-change="selectArea" />
+      <PipeSidebar
+        v-model:open="sidebarOpen"
+        class="pipe-tools"
+        @area-change="selectArea"
+        @generation-complete="showGeneration"
+      />
     </div>
   </div>
 </template>
