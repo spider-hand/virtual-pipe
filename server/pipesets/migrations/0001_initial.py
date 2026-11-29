@@ -2,11 +2,14 @@ import uuid
 from pathlib import Path
 
 import django.contrib.gis.db.models.fields
+import django.core.validators
 import django.db.models.deletion
 from django.db import migrations, models
 
 # Keep this SQL fixed so the initial migration remains reproducible.
 pipe_mvt_sql = Path(__file__).resolve().parents[1] / "functions" / "pipe_mvt.sql"
+
+entity_mvt_sql = Path(__file__).resolve().parents[1] / "functions" / "entity_mvt.sql"
 
 
 class Migration(migrations.Migration):
@@ -187,5 +190,89 @@ class Migration(migrations.Migration):
         migrations.RunSQL(
             sql=pipe_mvt_sql.read_text(encoding="utf-8"),
             reverse_sql="DROP FUNCTION public.pipe_mvt(integer, integer, integer, json);",
+        ),
+        migrations.CreateModel(
+            name="Generation",
+            fields=[
+                (
+                    "id",
+                    models.UUIDField(
+                        default=uuid.uuid4,
+                        editable=False,
+                        primary_key=True,
+                        serialize=False,
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "district_id",
+                    models.CharField(
+                        blank=True,
+                        default="",
+                        max_length=5,
+                        validators=[
+                            django.core.validators.RegexValidator(r"\A[0-9]{5}\Z")
+                        ],
+                    ),
+                ),
+                (
+                    "prefecture_id",
+                    models.CharField(
+                        blank=True,
+                        default="",
+                        max_length=2,
+                        validators=[
+                            django.core.validators.RegexValidator(r"\A[0-9]{2}\Z")
+                        ],
+                    ),
+                ),
+                (
+                    "template",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        to="pipesets.template",
+                    ),
+                ),
+            ],
+        ),
+        migrations.CreateModel(
+            name="Entity",
+            fields=[
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                (
+                    "geometry",
+                    django.contrib.gis.db.models.fields.GeometryField(
+                        blank=True, null=True, srid=4326
+                    ),
+                ),
+                ("attributes", models.JSONField(blank=True, default=dict)),
+                ("file", models.CharField(max_length=255)),
+                (
+                    "generation",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        to="pipesets.generation",
+                    ),
+                ),
+            ],
+            options={
+                "indexes": [
+                    models.Index(
+                        fields=["generation", "file"], name="entity_generation_file_idx"
+                    )
+                ],
+            },
+        ),
+        migrations.RunSQL(
+            sql=entity_mvt_sql.read_text(encoding="utf-8"),
+            reverse_sql="DROP FUNCTION public.entity_mvt(integer, integer, integer, json);",
         ),
     ]
