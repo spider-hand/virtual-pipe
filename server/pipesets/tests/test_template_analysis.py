@@ -12,14 +12,18 @@ from openai import APIConnectionError, APITimeoutError, RateLimitError
 from pydantic import ValidationError
 
 from pipesets.models import Template
-from pipesets.models.template_contract import Inference, validate_inference
+from pipesets.models.template_contract import (
+    ContractError,
+    Inference,
+    validate_inference,
+)
 from pipesets.tasks.template import analyze_template
 from pipesets.template_analysis import AnalysisError, infer_template
 from pipesets.utils.template import load_samples, parse_csv, parse_parquet
 
 
 def column(name, value_type="string", rule=None):
-    return {"name": name, "value_type": value_type, "nullable": None, "rule": rule}
+    return {"name": name, "value_type": value_type, "nullable": False, "rule": rule}
 
 
 @pytest.fixture
@@ -51,7 +55,6 @@ def result():
             {
                 "filename": "assets.csv",
                 "primary_key": "id",
-                "geometry": None,
                 "columns": [
                     column(
                         "id",
@@ -73,13 +76,12 @@ def result():
                             "timezone": "+09:00",
                         },
                     ),
-                    column("mystery", "unknown"),
+                    column("mystery", rule={"kind": "choices", "values": ["a", "b"]}),
                 ],
             },
             {
                 "filename": "equipment.parquet",
                 "primary_key": None,
-                "geometry": None,
                 "columns": [
                     column(
                         "asset_id",
@@ -194,8 +196,8 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     assert "JSON Schema:" in args["instructions"]
     assert "issues" not in args["instructions"]
     assert definition["files"][0]["source_row_count"] == 1001
-    assert definition["files"][0]["columns"][-1]["value_type"] == "unknown"
-    assert definition["files"][0]["columns"][-1]["rule"] is None
+    assert definition["files"][0]["columns"][-1]["value_type"] == "string"
+    assert definition["files"][0]["columns"][-1]["rule"]["kind"] == "choices"
     assert metadata == {
         "model": "gpt-6.1-sol",
         "response_id": "resp-test",
@@ -250,6 +252,110 @@ def test_inconsistent_template_settings_are_rejected(change, samples, result):
 
     with pytest.raises(ValueError):
         validate_inference(Inference.model_validate(changed), samples)
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [("value_type", "unknown"), ("rule", None), ("nullable", None)],
+)
+def test_unresolved_column_settings_are_rejected_with_their_location(
+    samples, result, setting, value
+):
+    result["files"][1]["columns"][0][setting] = value
+
+    with pytest.raises(ContractError) as error:
+        validate_inference(Inference.model_validate(result), samples)
+
+    assert "equipment.parquet: asset_id" in str(error.value)
+    assert setting in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [("type", None), ("encoding", None), ("crs", None), ("crs", ""), ("crs", "  ")],
+)
+def test_unresolved_geometry_settings_are_rejected_with_their_location(
+    samples, result, setting, value
+):
+    target = result["files"][0]["columns"][-1]
+    target["value_type"] = "geometry"
+    target["rule"] = {
+        "kind": "geometry",
+        "type": "Point",
+        "encoding": "wkt",
+        "crs": "EPSG:4326",
+    }
+    target["rule"][setting] = value
+
+    with pytest.raises(ContractError) as error:
+        validate_inference(Inference.model_validate(result), samples)
+
+    assert "assets.csv: mystery" in str(error.value)
+    assert f"rule.{setting}" in str(error.value)
+
+
+@pytest.mark.parametrize("value_type", ["string", "geometry"])
+def test_geometry_types_and_rules_must_match(samples, result, value_type):
+    target = result["files"][0]["columns"][-1]
+    target["value_type"] = value_type
+    if value_type == "string":
+        target["rule"] = {
+            "kind": "geometry",
+            "type": "Point",
+            "encoding": "wkt",
+            "crs": "EPSG:4326",
+        }
+
+    with pytest.raises(ContractError):
+        validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.parametrize("nullable", [False, True])
+def test_resolved_nullability_is_accepted(samples, result, nullable):
+    result["files"][0]["columns"][-1]["nullable"] = nullable
+
+    validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("has_saved_definition", [False, True])
+def test_unresolved_analysis_fails_without_replacing_saved_results(
+    samples, result, settings, has_saved_definition
+):
+    settings.OPENAI_API_KEY = "test-key"
+    definition = deepcopy(result) if has_saved_definition else None
+    metadata = {"model": "previous-model"} if has_saved_definition else {}
+    template = Template.objects.create(
+        name="Samples",
+        file_count=2,
+        status="queued",
+        definition=definition,
+        analysis_metadata=metadata,
+    )
+    result["files"][1]["columns"][0]["rule"] = None
+    samples[1]["rows"] = [["sensitive-cell-value"]]
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate(result),
+        model="test-model",
+        id="resp-test",
+    )
+    with (
+        patch("pipesets.tasks.template.load_samples", return_value=samples),
+        patch("pipesets.template_analysis.OpenAI") as factory,
+    ):
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+        analyze_template(str(template.id))
+
+    template.refresh_from_db()
+    assert template.status == "failed"
+    assert "equipment.parquet: asset_id" in template.failure_reason
+    assert "rule" in template.failure_reason
+    assert "sensitive-cell-value" not in template.failure_reason
+    assert template.definition == definition
+    assert template.analysis_metadata == metadata
 
 
 def test_unexpected_output_fields_are_rejected(result):
@@ -314,15 +420,31 @@ def test_sample_resource_limits_are_enforced(storage, monkeypatch, limit):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("geometry_count", [0, 1, 2])
 def test_analysis_job_saves_results_once_and_preserves_uploads(
-    storage, result, settings
+    storage, result, settings, geometry_count
 ):
     settings.OPENAI_API_KEY = "test-key"
     template = Template.objects.create(name="Samples", file_count=1, status="queued")
-    stored_file(
-        storage, template, "assets.csv", b"id,note,created,mystery\n0001,hello,,\n"
-    )
     result["files"] = result["files"][:1]
+    columns = result["files"][0]["columns"]
+    for index in range(geometry_count):
+        columns.append(
+            column(
+                f"shape_{index}",
+                "geometry",
+                {
+                    "kind": "geometry",
+                    "type": ["Point", "Polygon"][index],
+                    "encoding": ["wkt", "geojson"][index],
+                    "crs": ["EPSG:4326", "EPSG:3857"][index],
+                },
+            )
+        )
+
+    header = ",".join(c["name"] for c in columns)
+    row = ",".join(["0001", "hello", "", "", *[""] * geometry_count])
+    stored_file(storage, template, "assets.csv", f"{header}\n{row}\n".encode())
     response = SimpleNamespace(
         status="completed",
         output_parsed=Inference.model_validate(result),
@@ -339,6 +461,8 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
     assert template.status == "succeeded"
     assert template.definition["files"][0]["source_row_count"] == 1
     assert template.analysis_metadata["response_id"] == "resp-test"
+    assert template.definition["files"][0]["columns"] == columns
+    assert "geometry" not in template.definition["files"][0]
     client.responses.parse.assert_called_once()
     storage.delete_object.assert_not_called()
 
@@ -427,7 +551,6 @@ def test_supported_generation_rules_are_accepted(value_type, rule):
                     "filename": "data.csv",
                     "columns": [column("value", value_type, rule)],
                     "primary_key": None,
-                    "geometry": None,
                 }
             ],
         }
@@ -464,7 +587,6 @@ def test_equal_range_bounds_are_accepted(value_type, rule):
                     "filename": "data.csv",
                     "columns": [column("value", value_type, rule)],
                     "primary_key": None,
-                    "geometry": None,
                 }
             ],
         }
@@ -512,7 +634,6 @@ def test_invalid_generation_settings_are_rejected(value_type, rule):
                     "filename": "data.csv",
                     "columns": [column("value", value_type, rule)],
                     "primary_key": None,
-                    "geometry": None,
                 }
             ],
         }
@@ -582,4 +703,4 @@ def test_sdk_requests_strict_json_and_retries_rate_limits(
     assert requests[-1]["text"]["format"]["type"] == "json_schema"
     assert requests[-1]["text"]["format"]["strict"] is True
     assert requests[-1]["store"] is False
-    assert definition["files"][0]["columns"][-1]["value_type"] == "unknown"
+    assert definition["files"][0]["columns"][-1]["value_type"] == "string"

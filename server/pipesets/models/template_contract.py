@@ -88,6 +88,9 @@ class UUIDRule(Contract):
 
 class GeometryRule(Contract):
     kind: Literal["geometry"]
+    type: Literal["Point", "LineString", "Polygon"] | None
+    encoding: Literal["wkt", "ewkt", "wkb", "hex_wkb", "geojson"] | None
+    crs: str | None
 
 
 class Column(Contract):
@@ -119,18 +122,10 @@ class Column(Contract):
     )
 
 
-class Geometry(Contract):
-    column: str
-    type: Literal["Point", "LineString", "Polygon"] | None
-    encoding: Literal["wkt", "ewkt", "wkb", "hex_wkb", "geojson"] | None
-    crs: str | None
-
-
 class InferredFile(Contract):
     filename: str
     columns: list[Column]
     primary_key: str | None
-    geometry: Geometry | None
 
 
 class Inference(Contract):
@@ -172,15 +167,28 @@ def validate_inference(inference, samples):
             ):
                 raise ContractError(f"Invalid primary key: {file.filename}.")
 
-        if file.geometry is not None:
-            column = columns.get(file.geometry.column)
-            if column is None or column.value_type != "geometry":
-                raise ContractError(f"Invalid geometry column: {file.filename}.")
-
         for column in file.columns:
+            location = f"{file.filename}: {column.name}"
+            if column.value_type == "unknown":
+                raise ContractError(f"Unresolved value_type for {location}.")
+
+            if column.nullable is None:
+                raise ContractError(f"Unresolved nullable for {location}.")
+
             rule = column.rule
             if rule is None:
-                continue
+                raise ContractError(f"Unresolved rule for {location}.")
+
+            if column.value_type == "geometry" and rule.kind != "geometry":
+                raise ContractError(f"Geometry rule required for {location}.")
+
+            if rule.kind == "geometry":
+                for setting in ("type", "encoding", "crs"):
+                    value = getattr(rule, setting)
+                    if value is None or not value.strip():
+                        raise ContractError(
+                            f"Unresolved rule.{setting} for {location}."
+                        )
 
             if rule.kind == "foreign_key":
                 target_file = files.get(rule.filename)
@@ -236,13 +244,6 @@ def validate_inference(inference, samples):
                 upper = timestamp_value(rule.max, rule.timezone)
                 if lower > upper:
                     raise ContractError("Invalid timestamp range.")
-
-            if rule.kind == "geometry" and (
-                file.geometry is None or file.geometry.column != column.name
-            ):
-                raise ContractError(
-                    "Geometry rule requires matching geometry settings."
-                )
 
     pending = set(dependencies)
     while pending:

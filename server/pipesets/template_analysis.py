@@ -64,8 +64,8 @@ Examples of column inference (all other columns must still be returned):
   rule={"kind":"faker","provider":"text","locale":"ja_JP"}.
 - An untyped column containing only nulls: value_type="unknown",
   nullable=true, rule=null.
-- A WKT Point without CRS metadata: geometry=
-  {"column":"geometry","type":"Point","encoding":"wkt","crs":null}.
+- A WKT Point without CRS metadata: value_type="geometry", rule=
+  {"kind":"geometry","type":"Point","encoding":"wkt","crs":null}.
 """
 
 
