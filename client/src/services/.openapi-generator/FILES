@@ -48,6 +48,7 @@ models/StorageEventRecord.ts
 models/StorageObject.ts
 models/StringAttribute.ts
 models/StringAttributeTypeEnum.ts
+models/Template.ts
 models/TemplateCreate.ts
 models/TemplateCreated.ts
 models/TemplateStatus.ts

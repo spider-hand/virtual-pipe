@@ -14,6 +14,11 @@
 
 import * as runtime from '../runtime';
 import {
+    type Template,
+    TemplateFromJSON,
+    TemplateToJSON,
+} from '../models/Template';
+import {
     type TemplateCreate,
     TemplateCreateFromJSON,
     TemplateCreateToJSON,
@@ -41,6 +46,17 @@ export interface GetTemplateStatusRequest {
      * The submitted template ID.
      */
     id: string;
+}
+
+export interface ListTemplatesRequest {
+    /**
+     * * `uploading` - Uploading
+     * * `queued` - Queued
+     * * `analyzing` - Analyzing
+     * * `succeeded` - Succeeded
+     * * `failed` - Failed
+     */
+    status?: ListTemplatesStatusEnum;
 }
 
 /**
@@ -136,4 +152,55 @@ export class TemplatesApi extends runtime.BaseAPI {
         return await response.value();
     }
 
+    /**
+     * Creates request options for listTemplates without sending the request
+     */
+    async listTemplatesRequestOpts(requestParameters: ListTemplatesRequest): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        if (requestParameters['status'] != null) {
+            queryParameters['status'] = requestParameters['status'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/templates/`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     */
+    async listTemplatesRaw(requestParameters: ListTemplatesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<Template>>> {
+        const requestOptions = await this.listTemplatesRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => jsonValue.map(TemplateFromJSON));
+    }
+
+    /**
+     */
+    async listTemplates(requestParameters: ListTemplatesRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<Template>> {
+        const response = await this.listTemplatesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
 }
+
+/**
+ * @export
+ */
+export const ListTemplatesStatusEnum = {
+    Uploading: 'uploading',
+    Queued: 'queued',
+    Analyzing: 'analyzing',
+    Succeeded: 'succeeded',
+    Failed: 'failed',
+} as const;
+export type ListTemplatesStatusEnum = typeof ListTemplatesStatusEnum[keyof typeof ListTemplatesStatusEnum];

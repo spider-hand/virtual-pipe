@@ -305,6 +305,41 @@ paths:
         '503':
           description: Storage or analysis queue unavailable.
   /api/templates/:
+    get:
+      operationId: listTemplates
+      parameters:
+      - in: query
+        name: status
+        schema:
+          enum:
+          - uploading
+          - queued
+          - analyzing
+          - succeeded
+          - failed
+          type: string
+          minLength: 1
+        description: |-
+          * `uploading` - Uploading
+          * `queued` - Queued
+          * `analyzing` - Analyzing
+          * `succeeded` - Succeeded
+          * `failed` - Failed
+      tags:
+      - templates
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Template'
+          description: ''
+        '400':
+          description: Invalid or repeated status filter.
     post:
       operationId: createTemplate
       tags:
@@ -859,6 +894,28 @@ components:
       - string
       type: string
       description: '* `string` - string'
+    Template:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/TemplateStatusEnum'
+        failure_reason:
+          type: string
+        name:
+          type: string
+        file_count:
+          type: integer
+        definition:
+          nullable: true
+      required:
+      - definition
+      - file_count
+      - id
+      - name
+      - status
     TemplateCreate:
       type: object
       properties:

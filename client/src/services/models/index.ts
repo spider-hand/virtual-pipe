@@ -40,6 +40,7 @@ export * from './StorageEventRecord';
 export * from './StorageObject';
 export * from './StringAttribute';
 export * from './StringAttributeTypeEnum';
+export * from './Template';
 export * from './TemplateCreate';
 export * from './TemplateCreated';
 export * from './TemplateStatus';

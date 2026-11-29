@@ -1,6 +1,6 @@
 # Generate synthetic datasets from sample-derived templates
 
-Status: Upload storage, completion notifications, and asynchronous template analysis implemented. Template retrieval/editing and dataset generation remain unimplemented.
+Status: Upload storage, completion notifications, asynchronous template analysis, and template listing implemented. Template editing and dataset generation remain unimplemented.
 
 ## Objective
 
@@ -58,6 +58,7 @@ Frontend uploads remain unimplemented. Uploaded files remain until explicitly de
 - [x] Define the template contract and supported column generation rules, reusing existing attribute-generation behavior where appropriate.
 - [ ] Define supported CSV/Parquet type representations and geometry encodings/CRS handling. Preserve ordered columns, leading-zero string IDs, numeric precision, and NULL behavior. Report unsupported representations clearly.
 - [ ] Add persistence and REST APIs for creating, listing, retrieving, and editing templates.
+- [x] List templates with saved definitions and optional status filtering; retain single-template analysis status retrieval.
 - [ ] Add executable-contract validation and representative multi-file fixtures covering Line, Point, Polygon, a non-spatial table, and PK/FK references.
 
 Completion: a hand-authored multi-file template can be saved, edited, and retrieved with ordered columns, nullable values, and PK/FK definitions intact; unsupported or inconsistent rules produce useful validation errors.

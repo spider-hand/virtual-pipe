@@ -50,3 +50,20 @@ class TemplateStatusSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     status = serializers.ChoiceField(choices=Template.Status.choices)
     failure_reason = serializers.CharField(required=False)
+
+
+class TemplateListQuerySerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Template.Status.choices, required=False)
+
+
+class TemplateSerializer(TemplateStatusSerializer):
+    name = serializers.CharField()
+    file_count = serializers.IntegerField()
+    definition = serializers.JSONField(allow_null=True)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not data.get("failure_reason"):
+            data.pop("failure_reason", None)
+
+        return data

@@ -10,6 +10,7 @@ from rest_framework.decorators import (
     authentication_classes,
     permission_classes,
 )
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -17,6 +18,8 @@ from pipesets.models.template import Template
 from pipesets.serializers.template import (
     TemplateCreatedSerializer,
     TemplateCreateSerializer,
+    TemplateListQuerySerializer,
+    TemplateSerializer,
     TemplateStatusSerializer,
 )
 from pipesets.storage import storage_client
@@ -25,6 +28,17 @@ logger = logging.getLogger(__name__)
 
 
 @extend_schema(
+    methods=["GET"],
+    operation_id="listTemplates",
+    tags=["templates"],
+    parameters=[TemplateListQuerySerializer],
+    responses={
+        200: TemplateSerializer(many=True),
+        400: OpenApiResponse(description="Invalid or repeated status filter."),
+    },
+)
+@extend_schema(
+    methods=["POST"],
     operation_id="createTemplate",
     tags=["templates"],
     request=TemplateCreateSerializer,
@@ -34,10 +48,23 @@ logger = logging.getLogger(__name__)
         503: OpenApiResponse(description="Upload URL signing is unavailable."),
     },
 )
-@api_view(["POST"])
+@api_view(["GET", "POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def templates(request):
+    if request.method == "GET":
+        if len(request.query_params.getlist("status")) > 1:
+            raise ValidationError({"status": "Provide a single status value."})
+
+        query = TemplateListQuerySerializer(data=request.query_params.dict())
+        query.is_valid(raise_exception=True)
+
+        templates = Template.objects.defer("analysis_metadata").order_by("name", "id")
+        if "status" in query.validated_data:
+            templates = templates.filter(status=query.validated_data["status"])
+
+        return Response(TemplateSerializer(templates, many=True).data)
+
     serializer = TemplateCreateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     filenames = serializer.validated_data["filenames"]
