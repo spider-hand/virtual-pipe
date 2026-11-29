@@ -84,6 +84,63 @@ export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = f
     await mutateAsync(input).catch(() => undefined)
   }
 
+  const {
+    mutateAsync: mutateGenerationExport,
+    isPending: isGenerationExportPending,
+    isError: isGenerationExportError,
+    error: generationExportError,
+    variables: generationExportVariables,
+  } = useMutation({
+    mutationFn: async ({ generationId, name }: { generationId: string; name: string }) => {
+      let blob: Blob
+
+      try {
+        blob = await api.exportGeneration(
+          { id: generationId },
+          { signal: controller.signal, cache: 'no-store' },
+        )
+      } catch (error) {
+        if (error instanceof ResponseError) {
+          const body: unknown = await error.response.json().catch(() => null)
+
+          if (
+            typeof body === 'object' &&
+            body !== null &&
+            'detail' in body &&
+            typeof body.detail === 'string'
+          ) {
+            throw new Error(body.detail)
+          }
+        }
+
+        throw error
+      }
+
+      if (controller.signal.aborted) return
+
+      const url = URL.createObjectURL(blob)
+
+      const link = document.createElement('a')
+
+      link.href = url
+      link.download = `${name}.zip`
+      document.body.append(link)
+
+      try {
+        link.click()
+      } finally {
+        link.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    },
+  })
+
+  const exportGeneration = async (generationId: string, name: string) => {
+    if (!generationId || isGenerationExportPending.value || controller.signal.aborted) return
+
+    await mutateGenerationExport({ generationId, name }).catch(() => undefined)
+  }
+
   onScopeDispose(() => controller.abort())
 
   return {
@@ -97,5 +154,10 @@ export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = f
     isGenerationPending: isPending,
     isGenerationBusy,
     createGeneration,
+    exportGeneration,
+    isGenerationExportPending,
+    isGenerationExportError,
+    generationExportError,
+    generationExportId: computed(() => generationExportVariables.value?.generationId),
   }
 }

@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import FormField from '@/components/FormField.vue'
 import SelectField from '@/components/SelectField.vue'
 import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
-import { useGenerationExportQuery } from '@/composables/useGenerationExportQuery'
 import type { GenerationMapResult } from '@/types/generationMap'
 
 const { t } = useI18n({ useScope: 'global' })
@@ -17,16 +16,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{ select: [result: GenerationMapResult | null] }>()
 
-const { generations, isGenerationsFetching, isGenerationsError, loadGenerations } =
-  useGenerationsQuery(toRef(() => props.active))
-
 const {
+  generations,
+  isGenerationsFetching,
+  isGenerationsError,
+  loadGenerations,
   exportGeneration,
   isGenerationExportPending,
   isGenerationExportError,
   generationExportError,
   generationExportId,
-} = useGenerationExportQuery()
+} = useGenerationsQuery(toRef(() => props.active))
 
 const selectGeneration = (id: string) => {
   const generation = generations.value.find((item) => item.id === id)
