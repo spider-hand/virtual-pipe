@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 
 import { Configuration, ResponseError, TemplatesApi } from '@/services'
-import { parseTemplateDefinition } from '@/types/templateDefinition'
+import { parseTemplateDefinition } from '@/utils/templateDefinition'
 
 const api = new TemplatesApi(new Configuration({ basePath: '' }))
 
