@@ -90,7 +90,7 @@ class GeometryRule(Contract):
     kind: Literal["geometry"]
     type: Literal["Point", "LineString", "Polygon"] | None
     encoding: Literal["wkt", "ewkt", "wkb", "hex_wkb", "geojson"] | None
-    crs: str | None
+    crs: str
 
 
 class Column(Contract):
@@ -105,7 +105,7 @@ class Column(Contract):
         "geometry",
         "unknown",
     ]
-    nullable: bool | None
+    nullable: bool
     rule: (
         Choices
         | IntegerRange
@@ -171,9 +171,6 @@ def validate_inference(inference, samples):
             location = f"{file.filename}: {column.name}"
             if column.value_type == "unknown":
                 raise ContractError(f"Unresolved value_type for {location}.")
-
-            if column.nullable is None:
-                raise ContractError(f"Unresolved nullable for {location}.")
 
             rule = column.rule
             if rule is None:

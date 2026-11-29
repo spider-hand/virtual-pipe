@@ -18,7 +18,7 @@ from pipesets.models.template_contract import (
     validate_inference,
 )
 from pipesets.tasks.template import analyze_template
-from pipesets.template_analysis import AnalysisError, infer_template
+from pipesets.template_analysis import PROMPT, AnalysisError, infer_template
 from pipesets.utils.template import load_samples, parse_csv, parse_parquet
 
 
@@ -114,12 +114,12 @@ def test_csv_samples_preserve_cell_text_and_multiline_values(encoding):
     assert schema is None
 
 
-@pytest.mark.parametrize("count", [0, 1000, 1001])
+@pytest.mark.parametrize("count", [0, 100, 101])
 def test_csv_samples_limit_submitted_rows_and_retain_total_count(count):
     _, rows, actual_count, _ = parse_csv(("id\n" + "0001\n" * count).encode())
 
     assert actual_count == count
-    assert len(rows) == min(count, 1000)
+    assert rows == [["0001"]] * min(count, 100)
 
 
 @pytest.mark.parametrize("data", [b"id,name\n1\n", b'id\n"unclosed\n'])
@@ -163,7 +163,7 @@ def test_parquet_samples_include_text_values_nulls_binary_and_schema():
     assert source["arrow_ipc_base64"]
 
 
-@pytest.mark.parametrize("count", [0, 1000, 1001])
+@pytest.mark.parametrize("count", [0, 100, 101])
 def test_parquet_samples_limit_rows_and_retain_total_count(count):
     output = io.BytesIO()
     pq.write_table(pa.table({"id": range(count)}), output)
@@ -171,14 +171,17 @@ def test_parquet_samples_limit_rows_and_retain_total_count(count):
     _, rows, total, _ = parse_parquet(output.getvalue())
 
     assert total == count
-    assert len(rows) == min(count, 1000)
+    assert rows == [[str(index)] for index in range(min(count, 100))]
 
 
+@pytest.mark.parametrize("nullable", [False, True])
 def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
-    samples, result, settings
+    samples, result, settings, nullable
 ):
     settings.OPENAI_API_KEY = "test-key"
     settings.OPENAI_MODEL = "gpt-6.1-sol"
+    result["files"][0]["columns"][-1]["nullable"] = nullable
+
     response = SimpleNamespace(
         status="completed",
         output_parsed=Inference.model_validate(result),
@@ -193,11 +196,37 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     args = client.responses.parse.call_args.kwargs
     assert args["store"] is False
     assert args["model"] == "gpt-6.1-sol"
-    assert "JSON Schema:" in args["instructions"]
-    assert "issues" not in args["instructions"]
+    assert args["instructions"] == PROMPT
+    assert "JSON Schema:" not in args["instructions"]
+    instructions = " ".join(args["instructions"].split())
+    assert (
+        "Prefer a concrete supported answer over unknown or null when a reasonable interpretation exists."
+        in instructions
+    )
+    assert (
+        "only when evidence is insufficient or no supported interpretation fits."
+        in instructions
+    )
+    assert "first 100 rows per file" in instructions
+    assert (
+        "Determine nullable only from supplied rows: true if any cell is null or an empty string, false otherwise."
+        in instructions
+    )
+    assert "Whitespace-only strings count as values" in instructions
+    assert "For zero rows, use true for every column" in instructions
+    assert (
+        "Ignore Parquet nullability and possible values outside the sample"
+        in instructions
+    )
+    assert "preserve its storage encoding" in instructions
+    assert (
+        "Preserve CRS explicitly supplied by SRID or metadata; otherwise return EPSG:4326"
+        in instructions
+    )
     assert definition["files"][0]["source_row_count"] == 1001
     assert definition["files"][0]["columns"][-1]["value_type"] == "string"
     assert definition["files"][0]["columns"][-1]["rule"]["kind"] == "choices"
+    assert definition["files"][0]["columns"][-1]["nullable"] is nullable
     assert metadata == {
         "model": "gpt-6.1-sol",
         "response_id": "resp-test",
@@ -256,7 +285,7 @@ def test_inconsistent_template_settings_are_rejected(change, samples, result):
 
 @pytest.mark.parametrize(
     "setting,value",
-    [("value_type", "unknown"), ("rule", None), ("nullable", None)],
+    [("value_type", "unknown"), ("rule", None)],
 )
 def test_unresolved_column_settings_are_rejected_with_their_location(
     samples, result, setting, value
@@ -272,7 +301,7 @@ def test_unresolved_column_settings_are_rejected_with_their_location(
 
 @pytest.mark.parametrize(
     "setting,value",
-    [("type", None), ("encoding", None), ("crs", None), ("crs", ""), ("crs", "  ")],
+    [("type", None), ("encoding", None), ("crs", ""), ("crs", "  ")],
 )
 def test_unresolved_geometry_settings_are_rejected_with_their_location(
     samples, result, setting, value
@@ -362,6 +391,26 @@ def test_unexpected_output_fields_are_rejected(result):
     result["extra"] = "unexpected"
     with pytest.raises(ValidationError):
         Inference.model_validate(result)
+
+
+@pytest.mark.parametrize("setting", ["nullable", "crs"])
+def test_analysis_response_requires_nullability_and_geometry_crs(result, setting):
+    target = result["files"][0]["columns"][-1]
+    if setting == "nullable":
+        target["nullable"] = None
+    else:
+        target["value_type"] = "geometry"
+        target["rule"] = {
+            "kind": "geometry",
+            "type": "Point",
+            "encoding": "wkt",
+            "crs": None,
+        }
+
+    with pytest.raises(ValidationError) as error:
+        Inference.model_validate(result)
+
+    assert any(detail["loc"][-1] == setting for detail in error.value.errors())
 
 
 @pytest.fixture
@@ -702,5 +751,10 @@ def test_sdk_requests_strict_json_and_retries_rate_limits(
     assert len(requests) == (2 if first_status == 429 else 1)
     assert requests[-1]["text"]["format"]["type"] == "json_schema"
     assert requests[-1]["text"]["format"]["strict"] is True
+    assert requests[-1]["instructions"] == PROMPT
+    definitions = requests[-1]["text"]["format"]["schema"]["$defs"]
+    assert definitions["Column"]["properties"]["nullable"]["type"] == "boolean"
+    assert definitions["GeometryRule"]["properties"]["crs"]["type"] == "string"
+
     assert requests[-1]["store"] is False
     assert definition["files"][0]["columns"][-1]["value_type"] == "string"
