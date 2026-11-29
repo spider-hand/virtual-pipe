@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from pipesets.serializers.pipeset import TextField
+from pipesets.serializers.fields import TextField
 
 
 class StorageBucketSerializer(serializers.Serializer):

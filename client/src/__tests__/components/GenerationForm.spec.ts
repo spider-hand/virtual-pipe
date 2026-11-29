@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createTestPlugins } from '@/__tests__/testSetup'
 import { template } from '@/__tests__/fixtures/templates'
-import PipeSetGenerator from '@/components/PipeSetGenerator.vue'
+import GenerationForm from '@/components/GenerationForm.vue'
 
 const wrappers: ReturnType<typeof mount>[] = []
 
 const render = (active = true) => {
-  const wrapper = mount(PipeSetGenerator, {
+  const wrapper = mount(GenerationForm, {
     props: { active },
     global: { plugins: createTestPlugins() },
   })
@@ -43,14 +43,14 @@ describe('template selection', () => {
     expect(wrapper.get('select').element.value).toBe('')
     expect(wrapper.find('section').exists()).toBe(false)
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Generation from templates is not available yet.')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
     await wrapper.setProps({ active: true })
     await flushPromises()
     expect(request).toHaveBeenCalledWith(
       '/api/templates/?status=succeeded',
       expect.objectContaining({ method: 'GET' }),
     )
-    expect(wrapper.text()).toContain('Select a template to preview its definition.')
+    expect(wrapper.find('p').exists()).toBe(false)
   })
 
   it('should display the selected template and replace it when another is selected', async () => {
@@ -72,11 +72,7 @@ describe('template selection', () => {
     await wrapper.get('select').setValue(other.id)
     expect(wrapper.text()).toContain('other.csv')
     expect(wrapper.text()).not.toContain('material')
-    expect(
-      request.mock.calls.every(
-        ([url, init]) => !String(url).includes('attribute-sets') && init?.method === 'GET',
-      ),
-    ).toBe(true)
+    expect(request.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
   })
 
   it('should preserve the selection on revisiting and clear it when the template disappears', async () => {
@@ -120,11 +116,11 @@ describe('template selection', () => {
     expect(wrapper.get('select').element.disabled).toBe(false)
   })
 
-  it('should guide users to upload samples when no templates are ready', async () => {
+  it('should disable template selection without a status message when no templates are ready', async () => {
     respond([])
     const wrapper = render()
     await flushPromises()
-    expect(wrapper.text()).toContain('Upload sample files in the Template tab')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.get('select').element.disabled).toBe(true)
   })
 

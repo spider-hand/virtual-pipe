@@ -42,51 +42,7 @@
       "open": "Open pipe tools",
       "close": "Close pipe tools",
       "generate": "Generate Pipes",
-      "export": "Export",
       "templates": "Template"
-    },
-    "PipeSetSelector": {
-      "label": "Pipe set",
-      "loading": "Loading pipe sets…",
-      "empty": "No pipe sets yet",
-      "loadFailed": "Could not load pipe sets."
-    },
-    "PipeSetExport": {
-      "noSelection": "Select a pipe set to preview its attributes.",
-      "noDefinitions": "This pipe set has no attribute definitions.",
-      "format": "File format",
-      "action": "Export",
-      "preparing": "Preparing download…",
-      "failed": "Could not export the pipe set. Try again.",
-      "preview": "Attribute preview",
-      "choiceSeparator": ", ",
-      "range": "{min} to {max}",
-      "types": {
-        "string": "String",
-        "integer": "Integer",
-        "decimal": "Decimal",
-        "boolean": "Boolean",
-        "date": "Date",
-        "id": "Generated ID"
-      },
-      "idFormats": {
-        "sequential": "Sequential",
-        "uuid": "UUID"
-      }
-    },
-    "PipeSetGenerator": {
-      "areaType": "Area type",
-      "district": "District",
-      "prefecture": "Prefecture",
-      "template": "Template",
-      "selectTemplate": "Select a template",
-      "loading": "Loading templates…",
-      "loadFailed": "Could not load templates. Try again.",
-      "retry": "Try again",
-      "empty": "Upload sample files in the Template tab and wait for analysis to complete.",
-      "unselected": "Select a template to preview its definition.",
-      "invalidDefinition": "This template has a missing or invalid definition. Upload the samples again to create a new template.",
-      "generationUnavailable": "Generation from templates is not available yet."
     },
     "TemplateUploadForm": {
       "name": "Template name",
@@ -151,6 +107,17 @@
         "email": "email",
         "phone": "phone"
       }
+    },
+    "GenerationForm": {
+      "areaType": "Area type",
+      "district": "District",
+      "prefecture": "Prefecture",
+      "template": "Template",
+      "selectTemplate": "Select a template",
+      "loading": "Loading templates…",
+      "loadFailed": "Could not load templates. Try again.",
+      "retry": "Try again",
+      "invalidDefinition": "This template has a missing or invalid definition. Upload the samples again to create a new template."
     }
   },
   "pages": {

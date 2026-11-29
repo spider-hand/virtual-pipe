@@ -3,7 +3,7 @@ from pathlib import PurePosixPath
 from rest_framework import serializers
 
 from pipesets.models.template import Template
-from pipesets.serializers.pipeset import TextField
+from pipesets.serializers.fields import TextField
 
 
 class TemplateCreateSerializer(serializers.Serializer):

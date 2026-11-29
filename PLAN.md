@@ -1,6 +1,6 @@
 # Generate synthetic datasets from sample-derived templates
 
-Status: Upload storage, completion notifications, asynchronous template analysis, template selection, and read-only definition inspection implemented. Generation/Entity storage and entity vector tiles are defined alongside the legacy PipeSet workflow. Analysis rejects unresolved column settings before saving definitions. Geometry settings belong to each column rule; analysis rejects files with more than one geometry column or more than one FK column. Dataset generation remains unimplemented; template editing is deferred beyond the first release.
+Status: Upload storage, completion notifications, asynchronous template analysis, template selection, and read-only definition inspection implemented. Generation/Entity storage and entity vector tiles are defined. The legacy AttributeSet/PipeSet workflow, including its APIs, jobs, tiles, viewing, and exports, has been removed. Analysis rejects unresolved column settings before saving definitions. Geometry settings belong to each column rule; analysis rejects files with more than one geometry column or more than one FK column. Dataset generation remains unimplemented; template editing is deferred beyond the first release.
 
 ## Objective
 
@@ -28,9 +28,9 @@ A template describes each output file's name, format, ordered columns, value typ
 
 Generation runs locally from the saved template. Model files, columns, geometry types, and references independently of business categories such as pipes, valves, or facilities.
 
-Generation records have a UUID, creation timestamp, template reference, and district/prefecture code fields. Future generation requests must select exactly one area; enforce that rule in the generation API serializer, following the existing PipeSet API. No database constraint enforces exclusive area selection. Entity records have an integer ID, nullable EPSG:4326 geometry, flat JSON attributes excluding geometry, the original filename including its extension, and a generation reference. Non-spatial rows use NULL geometry. Template deletion cascades to its generations and entities. Future writers must call model validation before persistence; JSON shape and filename validation are not database constraints. Generated attributes and geometry conversion remain unimplemented.
+Generation records have a UUID, creation timestamp, template reference, and district/prefecture code fields. Future generation requests must select exactly one area; enforce that rule in the generation API serializer, using district/prefecture selection. No database constraint enforces exclusive area selection. Entity records have an integer ID, nullable EPSG:4326 geometry, flat JSON attributes excluding geometry, the original filename including its extension, and a generation reference. Non-spatial rows use NULL geometry. Template deletion cascades to its generations and entities. Future writers must call model validation before persistence; JSON shape and filename validation are not database constraints. Generated attributes and geometry conversion remain unimplemented.
 
-Martin publishes `/tiles/entities/{z}/{x}/{y}?generation_id=<uuid>&file=<filename>`. The generation ID is required; an optional exact filename restricts the output. Omitting the filename returns all spatial entities in the generation, allowing clients to style by the `file` property. Empty filenames match only empty filenames; invalid or absent generation IDs and unmatched requests return empty tiles. The `entities` MVT layer contains native integer feature IDs, geometry, and the filename, without entity attributes. NULL and empty geometries are excluded. Legacy `pipes` tiles and the existing PipeSet APIs, jobs, and UI remain unchanged. Entity generation jobs, REST endpoints, and frontend integration are outside the storage/tile implementation.
+Martin publishes `/tiles/entities/{z}/{x}/{y}?generation_id=<uuid>&file=<filename>`. The generation ID is required; an optional exact filename restricts the output. Omitting the filename returns all spatial entities in the generation, allowing clients to style by the `file` property. Empty filenames match only empty filenames; invalid or absent generation IDs and unmatched requests return empty tiles. The `entities` MVT layer contains native integer feature IDs, geometry, and the filename, without entity attributes. NULL and empty geometries are excluded. Legacy `pipes` tiles and PipeSet APIs, jobs, and UI have been removed. Entity generation jobs, REST endpoints, and frontend integration are outside the storage/tile implementation.
 
 Geometry is a column type, not a file classification. Each geometry column has its own `kind="geometry"` rule with `type`, `encoding`, and `crs`; a file may contain zero or one geometry column. Backend validation rejects analysis results containing multiple geometry columns in the same file, reporting the filename and column names without replacing saved results. No file-level geometry field is stored.
 
@@ -54,7 +54,7 @@ Frontend upload controls and analysis status reporting are implemented. Uploaded
 
 ### 1. Define and persist validated templates
 
-- [x] Define the template contract and supported column generation rules, reusing existing attribute-generation behavior where appropriate.
+- [x] Define the template contract and supported column generation rules, independent of the removed legacy attribute generator.
 - [ ] Define supported CSV/Parquet type representations and geometry encodings/CRS handling. Preserve ordered columns, leading-zero string IDs, numeric precision, and NULL behavior. Report unsupported representations clearly.
 - [ ] Complete template retrieval APIs. Creating uploads and listing templates are implemented; editing APIs are deferred beyond the first release.
 - [x] Require resolved column settings before saving analysis results, and store geometry settings per column rule.
@@ -76,8 +76,8 @@ Completion: a mixed CSV/Parquet group produces a retrievable validated template 
 
 ### 3. Generate related datasets from templates
 
-- [x] Add Generation/Entity storage for named spatial and non-spatial files while preserving existing saved datasets. Normalize stored geometry to EPSG:4326; future exports must transform it to the template's output CRS.
-- [x] Publish entity vector tiles scoped to a required generation ID and optional filename, with filename metadata for client styling. Keep legacy PipeSet tiles available.
+- [x] Add Generation/Entity storage for named spatial and non-spatial files without preserving legacy saved datasets. Normalize stored geometry to EPSG:4326; future exports must transform it to the template's output CRS.
+- [x] Publish entity vector tiles scoped to a required generation ID and optional filename, with filename metadata for client styling. Remove legacy PipeSet tiles.
 - [ ] Define file-level row counts and per-column geometry generation and placement, with at most one geometry column per file.
 - [ ] Generate attributes, new keys, and references in dependency order using those policies.
 - [ ] Snapshot the template and seed for each generation. Handle empty reference targets, missing roads, and impossible placements explicitly rather than emitting invalid references or geometry.
@@ -88,7 +88,7 @@ Completion: a fixture template generates unique PKs, valid FKs, the chosen file-
 ### 4. Add the upload, inspection, preview, and generation workflow
 
 - [x] Add upload controls, analysis status and failure reasons, saved-template selection, and read-only definition details including PK/FK and per-column geometry settings.
-- [x] Replace the frontend attribute-set editor and generation controls with template selection and definition inspection in the Generate Pipes tab. Preserve area selection, saved-dataset viewing, and legacy exports; retain backend attribute-set and generation implementations for reference.
+- [x] Replace the frontend attribute-set editor and generation controls with template selection and definition inspection in the Generate Pipes tab. Preserve area selection; remove legacy saved-dataset viewing, exports, backend attribute-set APIs, and generation implementations.
 - [ ] Show expected file structure and a small synthetic data preview using the same backend generation logic. Keep references consistent within previews.
 - [x] Keep template selection and existing district/prefecture selection together without requiring individual attribute entry.
 - [ ] Connect the selected template and area to dataset generation and generation feedback. Template-based generation is not yet available; the frontend has no generation action.
@@ -102,11 +102,11 @@ Completion: users can upload samples, inspect and revisit a template after reloa
 
 - [ ] Export all declared files together in a ZIP, preserving supported filenames, per-file CSV/Parquet formats, ordered columns, types, nulls, and geometry representations. Handle unsafe or colliding filenames explicitly.
 - [ ] Verify generated PK/FK integrity and read exported files back to check their contracts.
-- [ ] Preserve existing dataset viewing and legacy exports; verify later template edits cannot alter historical output.
+- [ ] Add Generation-based dataset viewing and exports; verify later template edits cannot alter historical output.
 - [ ] Document OpenAI environment configuration, external transmission of sampled rows, the 100-row policy and accepted inference limitations, supported file/geometry representations, template analysis failures, resource limits, and explicit upload deletion.
 - [ ] Run a manual end-to-end smoke test with non-sensitive samples and a configured OpenAI account. Verify generation and export work without API access once a template exists.
 
-Completion: upload-to-export works for the representative multi-file group. Reading the ZIP contents back confirms filenames, formats, ordered schemas, values, and references. Existing downloads remain usable, template edits leave historical exports unchanged, and supported-format limits are documented.
+Completion: upload-to-export works for the representative multi-file group. Reading the ZIP contents back confirms filenames, formats, ordered schemas, values, and references. Template edits leave historical Generation exports unchanged, and supported-format limits are documented.
 
 ## Analysis contract and limits
 
@@ -119,4 +119,4 @@ Completion: upload-to-export works for the representative multi-file group. Read
 - Analysis accepts at most 20 files, 20 MiB per file, 100 MiB total stored input, and 2 MiB of serialized sample input. Limits are checked again while downloading; excess input fails without silently truncating columns or values. A 100-row sample can still exceed input or provider token limits when cells or schema metadata are large.
 - Configure OPENAI_API_KEY and optionally OPENAI_MODEL (default gpt-6.1-sol) for the server and worker. Calls use Responses Structured Outputs, store=false, a 60-second SDK timeout, and at most two SDK retries for transient errors.
 - Source files remain in storage. Duplicate jobs do not repeat analysis. Worker interruption after claiming a job can leave it analyzing; automatic recovery is not included.
-- Definition, analysis metadata, Generation/Entity models, and the entity tile function are integrated into the initial migration. Editing an already applied initial migration does not update an existing database; it requires an explicit schema update or a fresh development database.
+- Definition, analysis metadata, Generation/Entity models, and the entity tile function are integrated into the initial migration. Editing an already applied initial migration does not update an existing database; it requires a fresh development database. Legacy data is discarded; no additional migration is created.

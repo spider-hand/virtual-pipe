@@ -4,11 +4,8 @@ import { nextTick, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import TemplateUploadForm from '@/components/TemplateUploadForm.vue'
-import PipeSetExport from '@/components/PipeSetExport.vue'
-import PipeSetGenerator from '@/components/PipeSetGenerator.vue'
-import type { District, PipeSetSummary, Prefecture } from '@/services'
-
-defineProps<{ selectedSet?: PipeSetSummary }>()
+import GenerationForm from '@/components/GenerationForm.vue'
+import type { District, Prefecture } from '@/services'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -18,7 +15,7 @@ const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
 }>()
 
-const tabs = ['templates', 'generate', 'export'] as const
+const tabs = ['templates', 'generate'] as const
 const activeTab = ref<(typeof tabs)[number]>('templates')
 
 const id = useId()
@@ -130,19 +127,10 @@ const moveTab = async (event: KeyboardEvent) => {
         class="scroll-panel"
         role="tabpanel"
       >
-        <PipeSetGenerator
+        <GenerationForm
           :active="open && activeTab === 'generate'"
           @area-change="emit('areaChange', $event)"
         />
-      </div>
-      <div
-        v-show="activeTab === 'export'"
-        :id="`${id}-panel-export`"
-        :aria-labelledby="`${id}-tab-export`"
-        class="scroll-panel"
-        role="tabpanel"
-      >
-        <PipeSetExport :selected-set="selectedSet" />
       </div>
     </aside>
   </div>

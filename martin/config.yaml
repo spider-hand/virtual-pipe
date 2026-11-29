@@ -8,6 +8,3 @@ postgres:
     entities:
       schema: public
       function: entity_mvt
-    pipes:
-      schema: public
-      function: pipe_mvt

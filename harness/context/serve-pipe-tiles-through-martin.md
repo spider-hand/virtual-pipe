@@ -1,6 +1,8 @@
 # Serve pipe tiles through Martin
 
-**Status** Accepted
+**Status** Deprecated
+
+The legacy AttributeSet/PipeSet workflow has been removed; this record is retained for historical context.
 
 ## Context
 

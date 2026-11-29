@@ -42,51 +42,7 @@
       "open": "管路ツールを開く",
       "close": "管路ツールを閉じる",
       "generate": "管路を生成",
-      "export": "エクスポート",
       "templates": "テンプレート"
-    },
-    "PipeSetSelector": {
-      "label": "管路セット",
-      "loading": "管路セットを読み込み中…",
-      "empty": "管路セットはまだありません",
-      "loadFailed": "管路セットを読み込めませんでした。"
-    },
-    "PipeSetExport": {
-      "noSelection": "属性をプレビューする管路セットを選択してください。",
-      "noDefinitions": "この管路セットには属性定義がありません。",
-      "format": "ファイル形式",
-      "action": "エクスポート",
-      "preparing": "ダウンロードを準備中…",
-      "failed": "管路セットをエクスポートできませんでした。もう一度お試しください。",
-      "preview": "属性のプレビュー",
-      "choiceSeparator": "、",
-      "range": "{min} 〜 {max}",
-      "types": {
-        "string": "文字列",
-        "integer": "整数",
-        "decimal": "小数",
-        "boolean": "真偽値",
-        "date": "日付",
-        "id": "自動生成ID"
-      },
-      "idFormats": {
-        "sequential": "連番",
-        "uuid": "UUID"
-      }
-    },
-    "PipeSetGenerator": {
-      "areaType": "対象区域の種類",
-      "district": "市区町村",
-      "prefecture": "都道府県",
-      "template": "テンプレート",
-      "selectTemplate": "テンプレートを選択",
-      "loading": "テンプレートを読み込み中…",
-      "loadFailed": "テンプレートを取得できませんでした。再試行してください。",
-      "retry": "再試行",
-      "empty": "「テンプレート」タブでサンプルファイルをアップロードし、分析の完了をお待ちください。",
-      "unselected": "テンプレートを選択すると定義を確認できます。",
-      "invalidDefinition": "このテンプレートの定義が存在しないか、形式が不正です。サンプルを再アップロードして新しいテンプレートを作成してください。",
-      "generationUnavailable": "テンプレートからの管路生成はまだ利用できません。"
     },
     "TemplateUploadForm": {
       "name": "テンプレート名",
@@ -151,6 +107,17 @@
         "email": "メールアドレス",
         "phone": "電話番号"
       }
+    },
+    "GenerationForm": {
+      "areaType": "対象区域の種類",
+      "district": "市区町村",
+      "prefecture": "都道府県",
+      "template": "テンプレート",
+      "selectTemplate": "テンプレートを選択",
+      "loading": "テンプレートを読み込み中…",
+      "loadFailed": "テンプレートを取得できませんでした。再試行してください。",
+      "retry": "再試行",
+      "invalidDefinition": "このテンプレートの定義が存在しないか、形式が不正です。サンプルを再アップロードして新しいテンプレートを作成してください。"
     }
   },
   "pages": {

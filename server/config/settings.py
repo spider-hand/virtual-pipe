@@ -127,7 +127,6 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "ENUM_NAME_OVERRIDES": {
         "TemplateStatusEnum": "pipesets.models.Template.Status",
-        "PipeSetStatusEnum": "pipesets.models.PipeSet.Status",
         "StatusEnum": ["ok"],
         "RoadDataRegionEnum": "pipesets.road_data.REGIONS",
         "RoadDataSetupStatusEnum": "pipesets.models.RoadDataSetup.Status",

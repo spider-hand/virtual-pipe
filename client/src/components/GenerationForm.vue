@@ -33,7 +33,7 @@ const selectedTemplate = computed(() =>
 )
 
 const options = computed(() => [
-  { value: '', label: t('components.PipeSetGenerator.selectTemplate'), disabled: true },
+  { value: '', label: t('components.GenerationForm.selectTemplate'), disabled: true },
   ...templates.value.map(({ id, name }) => ({ value: id, label: name })),
 ])
 
@@ -83,7 +83,7 @@ watch(areaType, () => {
 <template>
   <div class="generator">
     <div class="template-picker">
-      <FormField :label="t('components.PipeSetGenerator.template')">
+      <FormField :label="t('components.GenerationForm.template')">
         <SelectField
           v-model="selectedTemplateId"
           :options="options"
@@ -91,20 +91,14 @@ watch(areaType, () => {
         />
       </FormField>
       <p v-if="isTemplatesFetching" role="status">
-        {{ t('components.PipeSetGenerator.loading') }}
+        {{ t('components.GenerationForm.loading') }}
       </p>
       <template v-else-if="isTemplatesError">
-        <p class="error" role="alert">{{ t('components.PipeSetGenerator.loadFailed') }}</p>
+        <p class="error" role="alert">{{ t('components.GenerationForm.loadFailed') }}</p>
         <button type="button" @click="loadTemplates()">
-          {{ t('components.PipeSetGenerator.retry') }}
+          {{ t('components.GenerationForm.retry') }}
         </button>
       </template>
-      <p v-else-if="!templates.length" role="status">
-        {{ t('components.PipeSetGenerator.empty') }}
-      </p>
-      <p v-else-if="!selectedTemplate" role="status">
-        {{ t('components.PipeSetGenerator.unselected') }}
-      </p>
     </div>
 
     <template v-if="selectedTemplate">
@@ -113,15 +107,15 @@ watch(areaType, () => {
         :definition="selectedTemplate.definition"
       />
       <p v-else class="error" role="alert">
-        {{ t('components.PipeSetGenerator.invalidDefinition') }}
+        {{ t('components.GenerationForm.invalidDefinition') }}
       </p>
     </template>
 
     <fieldset class="area-types">
-      <legend>{{ t('components.PipeSetGenerator.areaType') }}</legend>
+      <legend>{{ t('components.GenerationForm.areaType') }}</legend>
       <label v-for="type in areaTypes" :key="type">
         <input v-model="areaType" type="radio" :name="`${id}-area-type`" :value="type" />
-        {{ t(`components.PipeSetGenerator.${type}`) }}
+        {{ t(`components.GenerationForm.${type}`) }}
       </label>
     </fieldset>
 
@@ -141,8 +135,6 @@ watch(areaType, () => {
       @select="setArea"
       @clear-selection="setArea(null)"
     />
-
-    <p>{{ t('components.PipeSetGenerator.generationUnavailable') }}</p>
   </div>
 </template>
 

@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { ref, shallowRef, useTemplateRef } from 'vue'
 
 import Map from '@/components/Map.vue'
-import PipeSetSelector from '@/components/PipeSetSelector.vue'
 import PipeSidebar from '@/components/PipeSidebar.vue'
 import RoadDataStatus from '@/components/RoadDataStatus.vue'
-import { usePipeSetsQuery } from '@/composables/usePipeSetsQuery'
 import type { District, Prefecture } from '@/services'
 
 defineOptions({ name: 'MapPage' })
@@ -16,20 +14,7 @@ const topControls = useTemplateRef<HTMLDivElement>('topControls')
 
 const sidebarOpen = ref(true)
 
-const { pipeSets, isPipeSetsFetching, isPipeSetsError, loadPipeSets } = usePipeSetsQuery()
-
-const selectedId = ref('')
-const selectedSet = computed(() => pipeSets.value.find(({ id }) => id === selectedId.value))
-
 const areaBounds = shallowRef<number[] | null>(null)
-
-const refreshPipeSets = async () => {
-  const result = await loadPipeSets()
-  if (!result) return
-
-  const target = selectedId.value
-  selectedId.value = result.find(({ id }) => id === target)?.id ?? result[0]?.id ?? ''
-}
 
 const getFitPadding = (width: number, height: number) => {
   const sidebar = mapTools.value?.querySelector('aside')?.getBoundingClientRect()
@@ -52,37 +37,16 @@ const getFitPadding = (width: number, height: number) => {
 const selectArea = (area: District | Prefecture | null) => {
   areaBounds.value = area?.bounds ?? null
 }
-
-onMounted(() => {
-  void refreshPipeSets()
-})
 </script>
 
 <template>
   <div class="map-layout">
-    <Map
-      :pipe-set-id="selectedId"
-      :pipe-set-bounds="selectedSet?.bounds ?? null"
-      :area-bounds="areaBounds"
-      :get-fit-padding="getFitPadding"
-    />
+    <Map :area-bounds="areaBounds" :get-fit-padding="getFitPadding" />
     <div ref="mapTools" class="map-tools">
       <div ref="topControls" class="top-controls">
         <RoadDataStatus />
-        <PipeSetSelector
-          v-model="selectedId"
-          class="selector"
-          :sets="pipeSets"
-          :loading="isPipeSetsFetching"
-          :failed="isPipeSetsError"
-        />
       </div>
-      <PipeSidebar
-        v-model:open="sidebarOpen"
-        class="pipe-tools"
-        :selected-set="selectedSet"
-        @area-change="selectArea"
-      />
+      <PipeSidebar v-model:open="sidebarOpen" class="pipe-tools" @area-change="selectArea" />
     </div>
   </div>
 </template>

@@ -37,7 +37,7 @@ describe('PipeSidebar', () => {
     }
   })
 
-  it('should move focus across all three tabs and wrap at both ends', async () => {
+  it('should move focus across both tabs and wrap at both ends', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
 
     const wrapper = mount(PipeSidebar, {
@@ -49,17 +49,17 @@ describe('PipeSidebar', () => {
     try {
       const tabs = wrapper.findAll<HTMLButtonElement>('[role="tab"]')
 
-      expect(tabs).toHaveLength(3)
+      expect(tabs).toHaveLength(2)
 
-      const [templates, generate, exportTab] = tabs
+      const [templates, generate] = tabs
 
       const steps = [
-        [templates!, 'ArrowLeft', exportTab!],
-        [exportTab!, 'ArrowRight', templates!],
-        [templates!, 'End', exportTab!],
-        [exportTab!, 'ArrowLeft', generate!],
-        [generate!, 'ArrowRight', exportTab!],
-        [exportTab!, 'Home', templates!],
+        [templates!, 'ArrowLeft', generate!],
+        [generate!, 'ArrowRight', templates!],
+        [templates!, 'End', generate!],
+        [generate!, 'ArrowLeft', templates!],
+        [templates!, 'ArrowRight', generate!],
+        [generate!, 'Home', templates!],
       ] as const
 
       for (const [from, key, to] of steps) {
@@ -95,7 +95,7 @@ describe('PipeSidebar', () => {
       await generate.trigger('click')
       await flushPromises()
       await panel.get('select').setValue(template.id)
-      await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
+      await wrapper.get('[role="tab"][id$="-templates"]').trigger('click')
       await generate.trigger('click')
       await flushPromises()
       await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
@@ -103,11 +103,7 @@ describe('PipeSidebar', () => {
       await flushPromises()
       expect(panel.get('select').element.value).toBe(template.id)
       expect(panel.isVisible()).toBe(true)
-      expect(
-        request.mock.calls.every(
-          ([url, init]) => !String(url).includes('attribute-sets') && init?.method === 'GET',
-        ),
-      ).toBe(true)
+      expect(request.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
     } finally {
       wrapper.unmount()
       vi.unstubAllGlobals()
