@@ -516,6 +516,75 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
     storage.delete_object.assert_not_called()
 
 
+def test_foreign_key_columns_in_separate_files_are_accepted(samples, result):
+    result["files"][1]["primary_key"] = "asset_id"
+    result["files"].append(
+        {
+            "filename": "details.csv",
+            "primary_key": None,
+            "columns": [
+                column(
+                    "equipment_id",
+                    rule={
+                        "kind": "foreign_key",
+                        "filename": "equipment.parquet",
+                        "column": "asset_id",
+                    },
+                )
+            ],
+        }
+    )
+    samples.append({"filename": "details.csv", "column_names": ["equipment_id"]})
+
+    validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("foreign_key_count", [2, 3])
+@pytest.mark.parametrize("has_saved_definition", [False, True])
+def test_multiple_foreign_key_columns_fail_analysis_without_replacing_saved_results(
+    samples, result, settings, foreign_key_count, has_saved_definition
+):
+    settings.OPENAI_API_KEY = "test-key"
+    definition = deepcopy(result) if has_saved_definition else None
+    metadata = {"model": "previous-model"} if has_saved_definition else {}
+    template = Template.objects.create(
+        name="Samples",
+        file_count=2,
+        status="queued",
+        definition=definition,
+        analysis_metadata=metadata,
+    )
+    columns = result["files"][1]["columns"]
+    for index in range(1, foreign_key_count):
+        columns.append(column(f"asset_id_{index}", rule=deepcopy(columns[0]["rule"])))
+
+    samples[1]["column_names"] = [c["name"] for c in columns]
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate(result),
+        model="test-model",
+        id="resp-test",
+    )
+    with (
+        patch("pipesets.tasks.template.load_samples", return_value=samples),
+        patch("pipesets.template_analysis.OpenAI") as factory,
+    ):
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+        analyze_template(str(template.id))
+
+    template.refresh_from_db()
+    assert template.status == "failed"
+    assert template.failure_reason == (
+        "Multiple foreign key columns are unsupported for equipment.parquet: "
+        f"{', '.join(c['name'] for c in columns)}."
+    )
+    assert template.definition == definition
+    assert template.analysis_metadata == metadata
+
+
 def test_geometry_columns_in_separate_files_are_accepted(samples, result):
     for file in result["files"]:
         target = file["columns"][-1]

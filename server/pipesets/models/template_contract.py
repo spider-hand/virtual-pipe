@@ -165,6 +165,15 @@ def validate_inference(inference, samples):
                 f"{', '.join(geometry_columns)}."
             )
 
+        foreign_key_columns = [
+            c.name for c in file.columns if isinstance(c.rule, ForeignKey)
+        ]
+        if len(foreign_key_columns) > 1:
+            raise ContractError(
+                f"Multiple foreign key columns are unsupported for {file.filename}: "
+                f"{', '.join(foreign_key_columns)}."
+            )
+
         if file.primary_key is not None:
             key = columns.get(file.primary_key)
             if (
