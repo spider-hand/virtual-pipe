@@ -50,6 +50,7 @@ models/StringAttribute.ts
 models/StringAttributeTypeEnum.ts
 models/TemplateCreate.ts
 models/TemplateCreated.ts
+models/TemplateStatus.ts
 models/TemplateStatusEnum.ts
 models/TemplateUpload.ts
 models/index.ts

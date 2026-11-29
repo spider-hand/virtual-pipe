@@ -42,5 +42,6 @@ export * from './StringAttribute';
 export * from './StringAttributeTypeEnum';
 export * from './TemplateCreate';
 export * from './TemplateCreated';
+export * from './TemplateStatus';
 export * from './TemplateStatusEnum';
 export * from './TemplateUpload';

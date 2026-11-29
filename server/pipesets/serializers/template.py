@@ -44,3 +44,9 @@ class TemplateCreatedSerializer(serializers.Serializer):
     file_count = serializers.IntegerField()
     expires_in = serializers.IntegerField(help_text="Upload URL lifetime in seconds.")
     uploads = TemplateUploadSerializer(many=True)
+
+
+class TemplateStatusSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    status = serializers.ChoiceField(choices=Template.Status.choices)
+    failure_reason = serializers.CharField(required=False)

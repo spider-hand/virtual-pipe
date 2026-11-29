@@ -1,9 +1,10 @@
 import logging
+from uuid import UUID
 
 from botocore.exceptions import BotoCoreError
 from django.conf import settings
 from django.db import transaction
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -16,6 +17,7 @@ from pipesets.models.template import Template
 from pipesets.serializers.template import (
     TemplateCreatedSerializer,
     TemplateCreateSerializer,
+    TemplateStatusSerializer,
 )
 from pipesets.storage import storage_client
 
@@ -78,3 +80,35 @@ def templates(request):
         ).data,
         status=201,
     )
+
+
+@extend_schema(
+    operation_id="getTemplateStatus",
+    tags=["templates"],
+    parameters=[
+        OpenApiParameter(
+            "id",
+            UUID,
+            location=OpenApiParameter.PATH,
+            description="The submitted template ID.",
+        )
+    ],
+    responses={
+        200: TemplateStatusSerializer,
+        404: OpenApiResponse(description="Template not found."),
+    },
+)
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def get_template_status(request, id):
+    template = (
+        Template.objects.filter(pk=id).values("id", "status", "failure_reason").first()
+    )
+    if template is None:
+        return Response({"detail": "Template not found."}, status=404)
+
+    if not template["failure_reason"]:
+        del template["failure_reason"]
+
+    return Response(TemplateStatusSerializer(template).data)

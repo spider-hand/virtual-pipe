@@ -23,12 +23,24 @@ import {
     TemplateCreatedFromJSON,
     TemplateCreatedToJSON,
 } from '../models/TemplateCreated';
+import {
+    type TemplateStatus,
+    TemplateStatusFromJSON,
+    TemplateStatusToJSON,
+} from '../models/TemplateStatus';
 
 export interface CreateTemplateRequest {
     /**
      * 
      */
     templateCreate: TemplateCreate;
+}
+
+export interface GetTemplateStatusRequest {
+    /**
+     * The submitted template ID.
+     */
+    id: string;
 }
 
 /**
@@ -78,6 +90,49 @@ export class TemplatesApi extends runtime.BaseAPI {
      */
     async createTemplate(requestParameters: CreateTemplateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TemplateCreated> {
         const response = await this.createTemplateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for getTemplateStatus without sending the request
+     */
+    async getTemplateStatusRequestOpts(requestParameters: GetTemplateStatusRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling getTemplateStatus().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/templates/{id}/`;
+        urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     */
+    async getTemplateStatusRaw(requestParameters: GetTemplateStatusRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<TemplateStatus>> {
+        const requestOptions = await this.getTemplateStatusRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => TemplateStatusFromJSON(jsonValue));
+    }
+
+    /**
+     */
+    async getTemplateStatus(requestParameters: GetTemplateStatusRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TemplateStatus> {
+        const response = await this.getTemplateStatusRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

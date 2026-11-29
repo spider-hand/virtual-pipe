@@ -334,6 +334,30 @@ paths:
           description: Invalid template name or sample filenames.
         '503':
           description: Upload URL signing is unavailable.
+  /api/templates/{id}/:
+    get:
+      operationId: getTemplateStatus
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: The submitted template ID.
+        required: true
+      tags:
+      - templates
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateStatus'
+          description: ''
+        '404':
+          description: Template not found.
 components:
   schemas:
     AttributeDefinition:
@@ -877,6 +901,19 @@ components:
       - name
       - status
       - uploads
+    TemplateStatus:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/TemplateStatusEnum'
+        failure_reason:
+          type: string
+      required:
+      - id
+      - status
     TemplateStatusEnum:
       enum:
       - uploading
