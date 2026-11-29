@@ -469,7 +469,7 @@ def test_sample_resource_limits_are_enforced(storage, monkeypatch, limit):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("geometry_count", [0, 1, 2])
+@pytest.mark.parametrize("geometry_count", [0, 1])
 def test_analysis_job_saves_results_once_and_preserves_uploads(
     storage, result, settings, geometry_count
 ):
@@ -513,6 +513,79 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
     assert template.definition["files"][0]["columns"] == columns
     assert "geometry" not in template.definition["files"][0]
     client.responses.parse.assert_called_once()
+    storage.delete_object.assert_not_called()
+
+
+def test_geometry_columns_in_separate_files_are_accepted(samples, result):
+    for file in result["files"]:
+        target = file["columns"][-1]
+        target["value_type"] = "geometry"
+        target["rule"] = {
+            "kind": "geometry",
+            "type": "Point",
+            "encoding": "wkt",
+            "crs": "EPSG:4326",
+        }
+
+    validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("geometry_count", [2, 3])
+@pytest.mark.parametrize("has_saved_definition", [False, True])
+def test_multiple_geometry_columns_fail_analysis_without_replacing_saved_results(
+    storage, result, settings, geometry_count, has_saved_definition
+):
+    settings.OPENAI_API_KEY = "test-key"
+    definition = deepcopy(result) if has_saved_definition else None
+    metadata = {"model": "previous-model"} if has_saved_definition else {}
+    template = Template.objects.create(
+        name="Samples",
+        file_count=1,
+        status="queued",
+        definition=definition,
+        analysis_metadata=metadata,
+    )
+    result["files"] = result["files"][:1]
+    columns = result["files"][0]["columns"]
+    geometry_names = [f"shape_{index}" for index in range(geometry_count)]
+    for name in geometry_names:
+        columns.append(
+            column(
+                name,
+                "geometry",
+                {
+                    "kind": "geometry",
+                    "type": "Point",
+                    "encoding": "wkt",
+                    "crs": "EPSG:4326",
+                },
+            )
+        )
+
+    header = ",".join(c["name"] for c in columns)
+    stored_file(storage, template, "assets.csv", f"{header}\n".encode())
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate(result),
+        model="test-model",
+        id="resp-test",
+    )
+    with patch("pipesets.template_analysis.OpenAI") as factory:
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+        analyze_template(str(template.id))
+
+    template.refresh_from_db()
+    assert template.status == "failed"
+    assert "Multiple geometry columns" in template.failure_reason
+    assert "assets.csv" in template.failure_reason
+    for name in geometry_names:
+        assert name in template.failure_reason
+
+    assert template.definition == definition
+    assert template.analysis_metadata == metadata
     storage.delete_object.assert_not_called()
 
 

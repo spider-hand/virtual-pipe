@@ -1,6 +1,6 @@
 # Generate synthetic datasets from sample-derived templates
 
-Status: Upload storage, completion notifications, asynchronous template analysis, template selection, and read-only definition inspection implemented. Analysis rejects unresolved column settings before saving definitions. Geometry settings belong to each column rule, including multiple geometry columns per file. Dataset generation remains unimplemented; template editing is deferred beyond the first release.
+Status: Upload storage, completion notifications, asynchronous template analysis, template selection, and read-only definition inspection implemented. Analysis rejects unresolved column settings before saving definitions. Geometry settings belong to each column rule; analysis rejects files with more than one geometry column. Dataset generation remains unimplemented; template editing is deferred beyond the first release.
 
 ## Objective
 
@@ -26,9 +26,9 @@ A template describes each output file's name, format, ordered columns, value typ
 
 Generation runs locally from the saved template. Model files, columns, geometry types, and references independently of business categories such as pipes, valves, or facilities.
 
-Geometry is a column type, not a file classification. Each geometry column has its own `kind="geometry"` rule with `type`, `encoding`, and `crs`; a file may contain zero or multiple geometry columns. No file-level geometry field or representative geometry column is stored.
+Geometry is a column type, not a file classification. Each geometry column has its own `kind="geometry"` rule with `type`, `encoding`, and `crs`; a file may contain zero or one geometry column. Backend validation rejects analysis results containing multiple geometry columns in the same file, reporting the filename and column names without replacing saved results. No file-level geometry field is stored.
 
-File-level row counts and per-column spatial generation and placement policies must be specified before generation is implemented. The earlier defaults that chose a file's row count from a single geometry type (road counts for Line and 10% of source rows for Point/Polygon) no longer apply. OSM roads and the selected area remain candidate inputs to geometry generation. Relationships between separate geometry columns are not guaranteed.
+File-level row counts and per-column spatial generation and placement policies must be specified before generation is implemented. The earlier defaults that chose a file's row count from a single geometry type (road counts for Line and 10% of source rows for Point/Polygon) no longer apply. OSM roads and the selected area remain candidate inputs to geometry generation. Relationships between geometry columns in separate files are not guaranteed.
 
 - Generate new PK values and assign FKs from generated target keys rather than copying source IDs. Generate referenced records before dependent records.
 - Keep generated geometry inside the selected area and preserve the template's supported geometry storage representation. Use the saved output CRS, including EPSG:4326 when source CRS information was absent. Additional spatial entities do not need map rendering.
@@ -71,7 +71,7 @@ Completion: a mixed CSV/Parquet group produces a retrievable validated template 
 ### 3. Generate related datasets from templates
 
 - [ ] Extend dataset storage beyond a single pipe collection to support named spatial and non-spatial tables while preserving existing saved datasets.
-- [ ] Define file-level row counts and per-column geometry generation and placement, including multiple geometry columns.
+- [ ] Define file-level row counts and per-column geometry generation and placement, with at most one geometry column per file.
 - [ ] Generate attributes, new keys, and references in dependency order using those policies.
 - [ ] Snapshot the template and seed for each generation. Handle empty reference targets, missing roads, and impossible placements explicitly rather than emitting invalid references or geometry.
 - [ ] Reuse background generation and status reporting. Make retries safe and expose success only when the complete dataset is available.

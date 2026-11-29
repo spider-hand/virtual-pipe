@@ -158,6 +158,13 @@ def validate_inference(inference, samples):
         if [c.name for c in file.columns] != sample["column_names"]:
             raise ContractError(f"Column names or order do not match: {file.filename}.")
 
+        geometry_columns = [c.name for c in file.columns if c.value_type == "geometry"]
+        if len(geometry_columns) > 1:
+            raise ContractError(
+                f"Multiple geometry columns are unsupported for {file.filename}: "
+                f"{', '.join(geometry_columns)}."
+            )
+
         if file.primary_key is not None:
             key = columns.get(file.primary_key)
             if (
