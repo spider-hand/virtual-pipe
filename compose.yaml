@@ -12,6 +12,7 @@ x-server-environment: &server-environment
   STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://localhost:9000}
   STORAGE_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-virtual-pipe}
   STORAGE_SECRET_KEY: ${RUSTFS_SECRET_KEY:-virtual-pipe-local-storage}
+  STORAGE_WEBHOOK_TOKEN: ${STORAGE_WEBHOOK_TOKEN:-virtual-pipe-local-webhook}
   DISTRICT_DATA_DIR: /data
   POSTGRES_HOST: db
   POSTGRES_PORT: "5432"
@@ -82,6 +83,11 @@ services:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-virtual-pipe}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-virtual-pipe-local-storage}
       RUSTFS_CORS_ALLOWED_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      RUSTFS_NOTIFY_ENABLE: "true"
+      RUSTFS_NOTIFY_WEBHOOK_ENABLE_PRIMARY: "on"
+      RUSTFS_NOTIFY_WEBHOOK_ENDPOINT_PRIMARY: http://server:8000/api/storage/events/
+      RUSTFS_NOTIFY_WEBHOOK_AUTH_TOKEN_PRIMARY: ${STORAGE_WEBHOOK_TOKEN:-virtual-pipe-local-webhook}
+      RUSTFS_OUTBOUND_ALLOW_ORIGINS: http://server:8000
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"

@@ -15,10 +15,14 @@
 
 /**
  * * `uploading` - Uploading
+ * * `queued` - Queued
+ * * `failed` - Failed
  * @export
  */
 export const TemplateStatusEnum = {
     Uploading: 'uploading',
+    Queued: 'queued',
+    Failed: 'failed',
 } as const;
 export type TemplateStatusEnum = typeof TemplateStatusEnum[keyof typeof TemplateStatusEnum];
 

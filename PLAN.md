@@ -1,6 +1,6 @@
 # Generate synthetic datasets from sample-derived templates
 
-Status: Upload storage foundation implemented; template inference and generation not started.
+Status: Upload storage and completion notifications implemented, including Celery job delivery. The worker logs receipt only; template inference and generation have not started.
 
 ## Objective
 
@@ -51,7 +51,7 @@ Composite keys, cyclic references, non-key column correlations, sample-derived c
 - [x] Create an initial template record with a user-supplied name, `uploading` status, and expected file count, and issue presigned PUT URLs for CSV/Parquet files under `{template_id}/`.
 - [x] Keep the model in the initial migration, update OpenAPI and the generated client.
 
-This slice does not implement frontend uploads, completion notifications, parsing, or analysis. Files remain until explicitly deleted.
+Frontend uploads, parsing, and analysis remain unimplemented. Files remain until explicitly deleted.
 
 ### 1. Define and persist editable templates
 
@@ -64,7 +64,8 @@ Completion: a hand-authored multi-file template can be saved, edited, and retrie
 
 ### 2. Analyze uploads and infer templates
 
-- [ ] Add a RustFS object-created webhook. Compare stored objects under `{template_id}/` with the expected file count and atomically transition the template state before enqueueing analysis to avoid duplicate notification processing. No periodic reconciliation or automatic queue recovery is required for this local tool.
+- [x] Add a RustFS object-created webhook. Compare stored objects under `{template_id}/` with the expected file count and atomically transition the template state before enqueueing analysis to avoid duplicate notification processing. No periodic reconciliation or automatic queue recovery is required for this local tool.
+- [x] Register the Celery analysis task and log receipt. Keep templates `queued` until analysis is implemented; record queue publishing failures as `failed` with a reason. A process stopping between the database commit and queue publishing can leave a template `queued` without a job.
 - [ ] Read grouped uploads from RustFS, parse and serialize the first 1,000 rows of CSV/Parquet locally, retain original row counts, and run asynchronous analysis jobs using Celery.
 - [ ] Define the inference prompt and structured result contract for column rules, PK/FK assignments, and geometry interpretation.
 - [ ] Integrate the OpenAI Responses API and backend/worker configuration. Validate and save returned templates with analysis metadata.

@@ -282,6 +282,28 @@ paths:
           description: A setup is already active or the region is already active.
         '503':
           description: The setup queue is unavailable.
+  /api/storage/events/:
+    post:
+      operationId: receiveStorageEvents
+      tags:
+      - storage
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StorageEvent'
+        required: true
+      security:
+      - storageWebhookToken: []
+      responses:
+        '204':
+          description: Events processed or ignored.
+        '400':
+          description: Invalid event payload.
+        '401':
+          description: Invalid storage webhook token.
+        '503':
+          description: Storage or analysis queue unavailable.
   /api/templates/:
     post:
       operationId: createTemplate
@@ -748,6 +770,49 @@ components:
       - ok
       type: string
       description: '* `ok` - ok'
+    StorageBucket:
+      type: object
+      properties:
+        name:
+          type: string
+      required:
+      - name
+    StorageEvent:
+      type: object
+      properties:
+        Records:
+          type: array
+          items:
+            $ref: '#/components/schemas/StorageEventRecord'
+      required:
+      - Records
+    StorageEventObject:
+      type: object
+      properties:
+        bucket:
+          $ref: '#/components/schemas/StorageBucket'
+        object:
+          $ref: '#/components/schemas/StorageObject'
+      required:
+      - bucket
+      - object
+    StorageEventRecord:
+      type: object
+      properties:
+        eventName:
+          type: string
+        s3:
+          $ref: '#/components/schemas/StorageEventObject'
+      required:
+      - eventName
+      - s3
+    StorageObject:
+      type: object
+      properties:
+        key:
+          type: string
+      required:
+      - key
     StringAttribute:
       type: object
       properties:
@@ -815,8 +880,13 @@ components:
     TemplateStatusEnum:
       enum:
       - uploading
+      - queued
+      - failed
       type: string
-      description: '* `uploading` - Uploading'
+      description: |-
+        * `uploading` - Uploading
+        * `queued` - Queued
+        * `failed` - Failed
     TemplateUpload:
       type: object
       properties:
@@ -828,3 +898,7 @@ components:
       required:
       - filename
       - url
+  securitySchemes:
+    storageWebhookToken:
+      type: http
+      scheme: bearer

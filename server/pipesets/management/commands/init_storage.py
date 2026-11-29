@@ -6,7 +6,7 @@ from pipesets.storage import storage_client
 
 
 class Command(BaseCommand):
-    help = "Create the private sample bucket if it does not exist."
+    help = "Create the private sample bucket and configure upload notifications."
 
     def handle(self, *args, **options):
         client = storage_client()
@@ -18,3 +18,23 @@ class Command(BaseCommand):
                 raise
 
             client.create_bucket(Bucket=settings.STORAGE_BUCKET)
+
+        configuration = client.get_bucket_notification_configuration(
+            Bucket=settings.STORAGE_BUCKET
+        )
+        queues = [
+            rule
+            for rule in configuration.get("QueueConfigurations", [])
+            if rule.get("Id") != "template-sample-uploads"
+        ]
+        queues.append(
+            {
+                "Id": "template-sample-uploads",
+                "QueueArn": f"arn:rustfs:sqs:{settings.STORAGE_REGION}:primary:webhook",
+                "Events": ["s3:ObjectCreated:*"],
+            }
+        )
+        client.put_bucket_notification_configuration(
+            Bucket=settings.STORAGE_BUCKET,
+            NotificationConfiguration={"QueueConfigurations": queues},
+        )

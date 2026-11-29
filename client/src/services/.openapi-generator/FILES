@@ -4,6 +4,7 @@ apis/HealthApi.ts
 apis/PipesetsApi.ts
 apis/PrefecturesApi.ts
 apis/RoadDataApi.ts
+apis/StorageApi.ts
 apis/TemplatesApi.ts
 apis/index.ts
 index.ts
@@ -40,6 +41,11 @@ models/RoadDataSetup.ts
 models/RoadDataSetupRequest.ts
 models/RoadDataSetupStatusEnum.ts
 models/StatusEnum.ts
+models/StorageBucket.ts
+models/StorageEvent.ts
+models/StorageEventObject.ts
+models/StorageEventRecord.ts
+models/StorageObject.ts
 models/StringAttribute.ts
 models/StringAttributeTypeEnum.ts
 models/TemplateCreate.ts

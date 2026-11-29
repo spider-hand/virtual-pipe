@@ -16,7 +16,7 @@ SECRET_KEY = os.environ.get(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "server"]
 
 
 # Application definition
@@ -152,3 +152,4 @@ STORAGE_SECRET_KEY = os.environ.get("STORAGE_SECRET_KEY", "virtual-pipe-local-st
 STORAGE_REGION = "us-east-1"
 STORAGE_BUCKET = "template-samples"
 STORAGE_UPLOAD_URL_TTL = 900
+STORAGE_WEBHOOK_TOKEN = os.environ.get("STORAGE_WEBHOOK_TOKEN", "")

@@ -31,12 +31,17 @@ class Migration(migrations.Migration):
                 (
                     "status",
                     models.CharField(
-                        choices=[("uploading", "Uploading")],
+                        choices=[
+                            ("uploading", "Uploading"),
+                            ("queued", "Queued"),
+                            ("failed", "Failed"),
+                        ],
                         default="uploading",
                         max_length=16,
                     ),
                 ),
                 ("file_count", models.PositiveIntegerField()),
+                ("failure_reason", models.TextField(blank=True)),
             ],
         ),
         migrations.CreateModel(
