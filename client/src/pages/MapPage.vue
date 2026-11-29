@@ -70,6 +70,7 @@ const selectArea = (area: District | Prefecture | null) => {
       </div>
       <PipeSidebar
         v-model:open="sidebarOpen"
+        :generation-result="generationResult"
         class="pipe-tools"
         @area-change="selectArea"
         @generation-complete="showGeneration"

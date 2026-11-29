@@ -2,7 +2,7 @@ from django.conf import settings
 from openai import OpenAI
 
 from pipesets.models.template_contract import Inference, validate_inference
-from pipesets.utils.template import serialize_samples
+from pipesets.template import serialize_samples
 
 PROMPT = """Infer a synthetic-data generation template from the related file samples.
 Choose the most plausible supported types and rules using column names,

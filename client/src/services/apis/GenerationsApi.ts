@@ -31,6 +31,13 @@ export interface CreateGenerationRequest {
     generationCreate: GenerationCreate;
 }
 
+export interface ExportGenerationRequest {
+    /**
+     * Generation identifier.
+     */
+    id: string;
+}
+
 export interface GetGenerationStatusRequest {
     /**
      * 
@@ -85,6 +92,49 @@ export class GenerationsApi extends runtime.BaseAPI {
      */
     async createGeneration(requestParameters: CreateGenerationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<GenerationStatus> {
         const response = await this.createGenerationRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for exportGeneration without sending the request
+     */
+    async exportGenerationRequestOpts(requestParameters: ExportGenerationRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling exportGeneration().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/generations/{id}/export/`;
+        urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     */
+    async exportGenerationRaw(requestParameters: ExportGenerationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<runtime.HttpFile>> {
+        const requestOptions = await this.exportGenerationRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.BlobApiResponse(response);
+    }
+
+    /**
+     */
+    async exportGeneration(requestParameters: ExportGenerationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.HttpFile> {
+        const response = await this.exportGenerationRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

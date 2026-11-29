@@ -7,6 +7,7 @@ import TemplateDefinitionPreview from '@/components/TemplateDefinitionPreview.vu
 import DistrictSearch from '@/components/DistrictSearch.vue'
 import FormField from '@/components/FormField.vue'
 import SelectField from '@/components/SelectField.vue'
+import { useGenerationExportQuery } from '@/composables/useGenerationExportQuery'
 import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import { useTemplatesQuery } from '@/composables/useTemplatesQuery'
 import { usePrefecturesQuery } from '@/composables/usePrefecturesQuery'
@@ -16,7 +17,7 @@ import { isLatinQuery, normalizeLatinQuery } from '@/utils/areaSearch'
 
 const { t } = useI18n({ useScope: 'global' })
 
-const props = defineProps<{ active: boolean }>()
+const props = defineProps<{ active: boolean; generationResult?: GenerationMapResult | null }>()
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
@@ -36,6 +37,14 @@ const {
   isGenerationBusy,
   createGeneration,
 } = useGenerationsQuery()
+
+const {
+  exportGeneration,
+  isGenerationExportPending,
+  isGenerationExportError,
+  generationExportError,
+  generationExportId,
+} = useGenerationExportQuery()
 
 const selectedTemplateId = ref('')
 
@@ -199,6 +208,33 @@ watch(areaType, () => {
         {{ generationFailureReason }}
       </template>
     </p>
+    <div v-if="generationResult" class="export-actions">
+      <button
+        type="button"
+        :disabled="isGenerationExportPending"
+        :aria-busy="isGenerationExportPending"
+        @click="exportGeneration(generationResult.generationId)"
+      >
+        {{
+          t(
+            isGenerationExportPending
+              ? 'components.GenerationForm.exporting'
+              : 'components.GenerationForm.export',
+          )
+        }}
+      </button>
+      <p v-if="isGenerationExportPending" role="status">
+        {{ t('components.GenerationForm.exporting') }}
+      </p>
+      <p
+        v-if="isGenerationExportError && generationExportId === generationResult.generationId"
+        class="error"
+        role="alert"
+      >
+        {{ t('components.GenerationForm.exportFailed') }}
+        {{ generationExportError?.message }}
+      </p>
+    </div>
   </form>
 </template>
 
@@ -236,6 +272,7 @@ watch(areaType, () => {
   accent-color: var(--color-primary);
 }
 
+.export-actions,
 .template-picker {
   display: grid;
   gap: var(--space-xs);

@@ -18,8 +18,8 @@ from pipesets.models.template_contract import (
     validate_inference,
 )
 from pipesets.tasks.template import analyze_template
+from pipesets.template import load_samples, parse_csv, parse_parquet
 from pipesets.template_analysis import PROMPT, AnalysisError, infer_template
-from pipesets.utils.template import load_samples, parse_csv, parse_parquet
 
 
 def column(name, value_type="string", rule=None):
@@ -427,7 +427,7 @@ def test_analysis_response_requires_nullability_and_geometry_crs(result, setting
 
 @pytest.fixture
 def storage():
-    with patch("pipesets.utils.template.storage_client") as factory:
+    with patch("pipesets.template.storage_client") as factory:
         yield factory.return_value
 
 
@@ -465,14 +465,14 @@ def test_sample_resource_limits_are_enforced(storage, monkeypatch, limit):
         template.file_count = 2
     elif limit == "download":
         stored_file(storage, template, "sample.csv", b"id\n0001\n", size=1)
-        monkeypatch.setattr("pipesets.utils.template.MAX_FILE_BYTES", 4)
+        monkeypatch.setattr("pipesets.template.MAX_FILE_BYTES", 4)
     else:
         key = {
             "file": "MAX_FILE_BYTES",
             "total": "MAX_TOTAL_BYTES",
             "input": "MAX_INPUT_BYTES",
         }[limit]
-        monkeypatch.setattr(f"pipesets.utils.template.{key}", 4)
+        monkeypatch.setattr(f"pipesets.template.{key}", 4)
 
     with pytest.raises(ValueError):
         load_samples(template)

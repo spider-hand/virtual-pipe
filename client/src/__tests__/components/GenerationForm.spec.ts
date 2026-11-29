@@ -378,3 +378,92 @@ describe('generation submission', () => {
     expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
   })
 })
+
+describe('generation export controls', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('should show export only when a successful generation is displayed', async () => {
+    respond()
+
+    const wrapper = render(false)
+
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Export')).toBe(false)
+    await wrapper.setProps({ generationResult: { generationId, files: ['roads.csv'] } })
+    expect(wrapper.findAll('button').some((button) => button.text() === 'Export')).toBe(true)
+  })
+
+  it('should export the displayed generation after a later generation fails', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = vi.fn<() => string>(() => 'blob:export')
+        static revokeObjectURL = vi.fn<(url: string) => void>()
+      },
+    )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+
+    const request = respondToGeneration(503)
+
+    const wrapper = render()
+
+    await wrapper.setProps({ generationResult: { generationId, files: ['roads.csv'] } })
+    await selectGenerationInputs(wrapper, 'district')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    request.mockImplementation(async () => new Response(new Blob(['zip'])))
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Export')!
+      .trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith(
+      `/api/generations/${generationId}/export/`,
+      expect.objectContaining({ method: 'GET' }),
+    )
+    await vi.advanceTimersByTimeAsync(1000)
+  })
+
+  it('should show export progress and an actionable error without changing the displayed generation', async () => {
+    respond()
+
+    const wrapper = render(false)
+
+    await wrapper.setProps({ generationResult: { generationId, files: ['roads.csv'] } })
+
+    let resolve!: (response: Response) => void
+
+    const request = vi.fn<typeof fetch>().mockImplementation(
+      () =>
+        new Promise((accept) => {
+          resolve = accept
+        }),
+    )
+
+    vi.stubGlobal('fetch', request)
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Export')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.get('button[aria-busy="true"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[role="status"]').text()).toBe('Exporting…')
+    resolve(Response.json({ detail: 'Cannot export roads.csv: shape.' }, { status: 422 }))
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Export failed. Please try again.')
+    expect(wrapper.get('[role="alert"]').text()).toContain('roads.csv: shape')
+    await wrapper.setProps({
+      generationResult: { generationId: 'next-generation', files: ['other.csv'] },
+    })
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(
+      wrapper
+        .findAll('button')
+        .find((button) => button.text() === 'Export')!
+        .attributes('disabled'),
+    ).toBeUndefined()
+  })
+})

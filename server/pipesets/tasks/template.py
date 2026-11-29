@@ -6,8 +6,8 @@ from pydantic import ValidationError
 
 from pipesets.models.template import Template
 from pipesets.models.template_contract import ContractError
+from pipesets.template import SampleError, load_samples
 from pipesets.template_analysis import AnalysisError, infer_template
-from pipesets.utils.template import SampleError, load_samples
 
 logger = logging.getLogger(__name__)
 

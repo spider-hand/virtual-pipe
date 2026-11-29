@@ -84,6 +84,35 @@ paths:
           description: ''
         '404':
           description: Generation not found.
+  /api/generations/{id}/export/:
+    get:
+      operationId: exportGeneration
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: Generation identifier.
+        required: true
+      tags:
+      - generations
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '404':
+          description: Generation not found.
+        '409':
+          description: Generation has not succeeded.
+        '422':
+          description: Saved data cannot be exported.
   /api/health/:
     get:
       operationId: getHealth

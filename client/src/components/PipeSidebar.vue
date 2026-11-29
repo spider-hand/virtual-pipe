@@ -10,6 +10,8 @@ import type { GenerationMapResult } from '@/types/generationMap'
 
 const { t } = useI18n({ useScope: 'global' })
 
+defineProps<{ generationResult?: GenerationMapResult | null }>()
+
 const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
@@ -130,6 +132,7 @@ const moveTab = async (event: KeyboardEvent) => {
         role="tabpanel"
       >
         <GenerationForm
+          :generation-result="generationResult"
           :active="open && activeTab === 'generate'"
           @area-change="emit('areaChange', $event)"
           @generation-complete="emit('generationComplete', $event)"

@@ -127,7 +127,10 @@
       "failed": "Generation failed.",
       "submitFailed": "Could not start generation. Try submitting again.",
       "notFound": "The generation could not be found.",
-      "statusUnavailable": "Could not check the status. Retrying automatically…"
+      "statusUnavailable": "Could not check the status. Retrying automatically…",
+      "export": "Export",
+      "exporting": "Exporting…",
+      "exportFailed": "Export failed. Please try again."
     }
   },
   "pages": {
