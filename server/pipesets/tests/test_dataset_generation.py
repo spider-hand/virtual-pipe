@@ -50,7 +50,9 @@ def generation():
         status="succeeded",
         definition={"files": [spatial_file("roads.csv", "LineString")]},
     )
-    return Generation.objects.create(template=template, district_id="13101")
+    return Generation.objects.create(
+        name="生成データ", template=template, district_id="13101"
+    )
 
 
 @pytest.fixture

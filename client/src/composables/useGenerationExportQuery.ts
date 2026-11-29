@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/vue-query'
-import { onScopeDispose } from 'vue'
+import { computed, onScopeDispose } from 'vue'
 
 import { Configuration, GenerationsApi, ResponseError } from '@/services'
 
@@ -9,7 +9,7 @@ export const useGenerationExportQuery = () => {
   const controller = new AbortController()
 
   const { mutateAsync, isPending, isError, error, variables } = useMutation({
-    mutationFn: async (generationId: string) => {
+    mutationFn: async ({ generationId, name }: { generationId: string; name: string }) => {
       let blob: Blob
 
       try {
@@ -41,7 +41,7 @@ export const useGenerationExportQuery = () => {
       const link = document.createElement('a')
 
       link.href = url
-      link.download = `generation-${generationId}.zip`
+      link.download = `${name}.zip`
       document.body.append(link)
 
       try {
@@ -53,10 +53,10 @@ export const useGenerationExportQuery = () => {
     },
   })
 
-  const exportGeneration = async (generationId: string) => {
+  const exportGeneration = async (generationId: string, name: string) => {
     if (!generationId || isPending.value || controller.signal.aborted) return
 
-    await mutateAsync(generationId).catch(() => undefined)
+    await mutateAsync({ generationId, name }).catch(() => undefined)
   }
 
   onScopeDispose(() => controller.abort())
@@ -66,6 +66,6 @@ export const useGenerationExportQuery = () => {
     isGenerationExportPending: isPending,
     isGenerationExportError: isError,
     generationExportError: error,
-    generationExportId: variables,
+    generationExportId: computed(() => variables.value?.generationId),
   }
 }

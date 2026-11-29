@@ -60,7 +60,7 @@ def generation():
         definition={"files": [spatial_file()]},
     )
     return Generation.objects.create(
-        template=template, district_id="13101", status="succeeded"
+        name="生成データ", template=template, district_id="13101", status="succeeded"
     )
 
 
@@ -179,7 +179,10 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
             },
         )
     other = Generation.objects.create(
-        template=generation.template, district_id="13101", status="succeeded"
+        name="生成データ",
+        template=generation.template,
+        district_id="13101",
+        status="succeeded",
     )
     entity(other, attributes={"id": "unrelated", "note": "excluded"})
 
@@ -188,7 +191,7 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
     assert response["Content-Type"] == "application/zip"
     assert (
         response["Content-Disposition"]
-        == f'attachment; filename="generation-{generation.id}.zip"'
+        == "attachment; filename*=utf-8''%E7%94%9F%E6%88%90%E3%83%87%E3%83%BC%E3%82%BF.zip"
     )
     assert response["Cache-Control"] == "no-store"
     with archive(response) as output:

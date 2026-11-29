@@ -189,6 +189,7 @@ const respondToGeneration = (
 
 const selectGenerationInputs = async (wrapper: ReturnType<typeof render>, areaType: string) => {
   await flushPromises()
+  await wrapper.get('input.text-input').setValue('生成データ')
   await wrapper.get('select').setValue(template.id)
   if (areaType === 'prefecture') {
     await wrapper.get('input[value="prefecture"]').setValue(true)
@@ -223,7 +224,11 @@ describe('generation submission', () => {
       await flushPromises()
 
       const post = request.mock.calls.find(([, init]) => init?.method === 'POST')!
-      expect(JSON.parse(post[1]!.body as string)).toEqual({ template_id: template.id, ...area })
+      expect(JSON.parse(post[1]!.body as string)).toEqual({
+        name: '生成データ',
+        template_id: template.id,
+        ...area,
+      })
       expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
       expect(wrapper.get<HTMLSelectElement>('select').element.disabled).toBe(true)
       expect(wrapper.get<HTMLFieldSetElement>('fieldset').element.disabled).toBe(true)
@@ -291,7 +296,9 @@ describe('generation submission', () => {
         request.mock.calls.filter(([url]) => String(url) === `/api/generations/${generationId}/`)
 
       expect(wrapper.emitted('generationComplete') ?? []).toEqual(
-        message === 'Generation complete.' ? [[{ generationId, files: ['管路.csv'] }]] : [],
+        message === 'Generation complete.'
+          ? [[{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }]]
+          : [],
       )
 
       const previousCount = statusRequests().length
@@ -323,7 +330,9 @@ describe('generation submission', () => {
     await flushPromises()
     expect(wrapper.get('select').element.value).toBe('')
     await vi.advanceTimersByTimeAsync(10_000)
-    expect(wrapper.emitted('generationComplete')).toEqual([[{ generationId, files: ['管路.csv'] }]])
+    expect(wrapper.emitted('generationComplete')).toEqual([
+      [{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }],
+    ])
   })
 
   it('should keep the last published result while another generation queues or fails', async () => {
@@ -336,7 +345,9 @@ describe('generation submission', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     await vi.advanceTimersByTimeAsync(10_000)
-    const published = [[{ generationId, files: ['管路.csv'] }]]
+    const published = [
+      [{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }],
+    ]
     expect(wrapper.emitted('generationComplete')).toEqual(published)
 
     const nextId = '64fa4d36-c9da-418a-9725-f3608c27964d'
@@ -369,6 +380,22 @@ describe('generation submission', () => {
     expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(2)
   })
 
+  it.each(['', '   ', 'a/b', 'name.', 'CON', 'a'.repeat(101), 'あ'.repeat(81)])(
+    'should prevent generation and explain an invalid dataset name: %j',
+    async (name) => {
+      vi.useFakeTimers()
+      respondToGeneration()
+      const wrapper = render()
+      await selectGenerationInputs(wrapper, 'prefecture')
+      await wrapper.get('input.text-input').setValue(name)
+      await wrapper.get('input.text-input').trigger('blur')
+
+      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+      expect(wrapper.get('[role="alert"]').text()).not.toBe('')
+      expect(wrapper.get('input.text-input').attributes('aria-invalid')).toBe('true')
+    },
+  )
+
   it('should require selecting a new area after changing the area type', async () => {
     vi.useFakeTimers()
     respondToGeneration()
@@ -376,94 +403,5 @@ describe('generation submission', () => {
     await selectGenerationInputs(wrapper, 'district')
     await wrapper.get('input[value="prefecture"]').setValue(true)
     expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
-  })
-})
-
-describe('generation export controls', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.useRealTimers()
-  })
-
-  it('should show export only when a successful generation is displayed', async () => {
-    respond()
-
-    const wrapper = render(false)
-
-    expect(wrapper.findAll('button').some((button) => button.text() === 'Export')).toBe(false)
-    await wrapper.setProps({ generationResult: { generationId, files: ['roads.csv'] } })
-    expect(wrapper.findAll('button').some((button) => button.text() === 'Export')).toBe(true)
-  })
-
-  it('should export the displayed generation after a later generation fails', async () => {
-    vi.useFakeTimers()
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static createObjectURL = vi.fn<() => string>(() => 'blob:export')
-        static revokeObjectURL = vi.fn<(url: string) => void>()
-      },
-    )
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
-
-    const request = respondToGeneration(503)
-
-    const wrapper = render()
-
-    await wrapper.setProps({ generationResult: { generationId, files: ['roads.csv'] } })
-    await selectGenerationInputs(wrapper, 'district')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    request.mockImplementation(async () => new Response(new Blob(['zip'])))
-    await wrapper
-      .findAll('button')
-      .find((button) => button.text() === 'Export')!
-      .trigger('click')
-    await flushPromises()
-    expect(request).toHaveBeenLastCalledWith(
-      `/api/generations/${generationId}/export/`,
-      expect.objectContaining({ method: 'GET' }),
-    )
-    await vi.advanceTimersByTimeAsync(1000)
-  })
-
-  it('should show export progress and an actionable error without changing the displayed generation', async () => {
-    respond()
-
-    const wrapper = render(false)
-
-    await wrapper.setProps({ generationResult: { generationId, files: ['roads.csv'] } })
-
-    let resolve!: (response: Response) => void
-
-    const request = vi.fn<typeof fetch>().mockImplementation(
-      () =>
-        new Promise((accept) => {
-          resolve = accept
-        }),
-    )
-
-    vi.stubGlobal('fetch', request)
-    await wrapper
-      .findAll('button')
-      .find((button) => button.text() === 'Export')!
-      .trigger('click')
-    await flushPromises()
-    expect(wrapper.get('button[aria-busy="true"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[role="status"]').text()).toBe('Exporting…')
-    resolve(Response.json({ detail: 'Cannot export roads.csv: shape.' }, { status: 422 }))
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toContain('Export failed. Please try again.')
-    expect(wrapper.get('[role="alert"]').text()).toContain('roads.csv: shape')
-    await wrapper.setProps({
-      generationResult: { generationId: 'next-generation', files: ['other.csv'] },
-    })
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(
-      wrapper
-        .findAll('button')
-        .find((button) => button.text() === 'Export')!
-        .attributes('disabled'),
-    ).toBeUndefined()
   })
 })

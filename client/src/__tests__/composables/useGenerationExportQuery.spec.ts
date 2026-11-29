@@ -55,16 +55,16 @@ describe('generation export', () => {
     )
 
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
-      expect(this.download).toBe(`generation-${generationId}.zip`)
+      expect(this.download).toBe('生成データ.zip')
       expect(this.href).toBe('blob:export')
       expect(this.isConnected).toBe(true)
     })
 
-    const exporting = query.exportGeneration(generationId)
+    const exporting = query.exportGeneration(generationId, '生成データ')
 
     await flushPromises()
     expect(query.isGenerationExportPending.value).toBe(true)
-    await query.exportGeneration('another-generation')
+    await query.exportGeneration('another-generation', 'Other')
     expect(request).toHaveBeenCalledTimes(1)
     resolve(new Response(new Blob(['zip content'], { type: 'application/zip' })))
     await exporting
@@ -89,12 +89,12 @@ describe('generation export', () => {
       request.mockResolvedValueOnce(new Response(new Blob(['zip'])))
       vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
 
-      await query.exportGeneration(generationId)
+      await query.exportGeneration(generationId, '生成データ')
 
       expect(query.isGenerationExportError.value).toBe(true)
       expect(query.generationExportError.value?.message).toBe('Cannot export roads.csv: shape.')
       expect(createObjectURL).not.toHaveBeenCalled()
-      await query.exportGeneration(generationId)
+      await query.exportGeneration(generationId, '生成データ')
       expect(query.isGenerationExportError.value).toBe(false)
       expect(request).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(1000)
@@ -111,7 +111,7 @@ describe('generation export', () => {
         }),
     )
 
-    const exporting = query.exportGeneration(generationId)
+    const exporting = query.exportGeneration(generationId, '生成データ')
 
     await flushPromises()
     scope.stop()

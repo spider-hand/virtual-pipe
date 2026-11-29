@@ -20,6 +20,10 @@ import { mapValues } from '../runtime';
  */
 export interface GenerationCreate {
     /**
+     * Dataset name used as the ZIP filename (at most 240 UTF-8 bytes).
+     */
+    name: string;
+    /**
      * 
      */
     templateId: string;
@@ -37,6 +41,7 @@ export interface GenerationCreate {
  * Check if a given object implements the GenerationCreate interface.
  */
 export function instanceOfGenerationCreate(value: object): value is GenerationCreate {
+    if (!('name' in value) || value['name'] === undefined) return false;
     if ((!('templateId' in (value as Record<string, any>)) && !('template_id' in (value as Record<string, any>))) || ((value as Record<string, any>)['templateId'] === undefined && (value as Record<string, any>)['template_id'] === undefined)) return false;
     return true;
 }
@@ -51,6 +56,7 @@ export function GenerationCreateFromJSONTyped(json: any, ignoreDiscriminator: bo
     }
     return {
         
+        'name': json['name'],
         'templateId': json['template_id'],
         'districtId': json['district_id'] == null ? undefined : json['district_id'],
         'prefectureId': json['prefecture_id'] == null ? undefined : json['prefecture_id'],
@@ -68,6 +74,7 @@ export function GenerationCreateToJSONTyped(value?: GenerationCreate | null, ign
 
     return {
         
+        'name': value['name'],
         'template_id': value['templateId'],
         'district_id': value['districtId'],
         'prefecture_id': value['prefectureId'],

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 
 import { Configuration, GenerationsApi, ResponseError, type GenerationCreate } from '@/services'
 
@@ -10,8 +10,19 @@ const generationStatusKey = (id: string) => ['generations', 'status', id] as con
 const isNotFound = (error: unknown) =>
   error instanceof ResponseError && error.response.status === 404
 
-export const useGenerationsQuery = () => {
+export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = false) => {
   const client = useQueryClient()
+
+  const {
+    data: generations,
+    isFetching: isGenerationsFetching,
+    isError: isGenerationsError,
+    refetch: loadGenerations,
+  } = useQuery({
+    queryKey: ['generations', 'list'],
+    queryFn: ({ signal }) => api.listGenerations({ signal, cache: 'no-store' }),
+    enabled: active,
+  })
 
   const generationId = ref('')
 
@@ -43,6 +54,14 @@ export const useGenerationsQuery = () => {
     refetchIntervalInBackground: true,
   })
 
+  watch(
+    () => data.value?.status,
+    (status) => {
+      if (status === 'succeeded')
+        void client.invalidateQueries({ queryKey: ['generations', 'list'] })
+    },
+  )
+
   const generationStatus = computed(() => {
     if (isPending.value) return 'submitting'
     if (isError.value) return 'submitFailed'
@@ -68,6 +87,10 @@ export const useGenerationsQuery = () => {
   onScopeDispose(() => controller.abort())
 
   return {
+    generations: computed(() => generations.value ?? []),
+    isGenerationsFetching,
+    isGenerationsError,
+    loadGenerations,
     generation: data,
     generationStatus,
     generationFailureReason: computed(() => data.value?.failureReason ?? ''),

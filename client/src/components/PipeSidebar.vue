@@ -1,26 +1,45 @@
 <script setup lang="ts">
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
-import { nextTick, ref, useId, useTemplateRef } from 'vue'
+import { nextTick, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import TemplateUploadForm from '@/components/TemplateUploadForm.vue'
+import GenerationExportForm from '@/components/GenerationExportForm.vue'
 import GenerationForm from '@/components/GenerationForm.vue'
 import type { District, Prefecture } from '@/services'
 import type { GenerationMapResult } from '@/types/generationMap'
 
 const { t } = useI18n({ useScope: 'global' })
 
-defineProps<{ generationResult?: GenerationMapResult | null }>()
+const props = defineProps<{ generationResult?: GenerationMapResult | null }>()
 
 const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
   generationComplete: [result: GenerationMapResult]
+  generationSelect: [result: GenerationMapResult | null]
 }>()
 
-const tabs = ['templates', 'generate'] as const
+const tabs = ['templates', 'generate', 'export'] as const
 const activeTab = ref<(typeof tabs)[number]>('templates')
+
+const generationArea = shallowRef<District | Prefecture | null>(null)
+
+const setGenerationArea = (area: District | Prefecture | null) => {
+  generationArea.value = area
+  if (activeTab.value === 'generate') emit('areaChange', area)
+}
+
+const selectGeneration = (result: GenerationMapResult | null) => {
+  emit('generationSelect', result)
+  if (activeTab.value === 'export') emit('areaChange', result?.area ?? null)
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'generate') emit('areaChange', generationArea.value)
+  if (tab === 'export') emit('areaChange', props.generationResult?.area ?? null)
+})
 
 const id = useId()
 
@@ -132,10 +151,22 @@ const moveTab = async (event: KeyboardEvent) => {
         role="tabpanel"
       >
         <GenerationForm
-          :generation-result="generationResult"
           :active="open && activeTab === 'generate'"
-          @area-change="emit('areaChange', $event)"
+          @area-change="setGenerationArea"
           @generation-complete="emit('generationComplete', $event)"
+        />
+      </div>
+      <div
+        v-show="activeTab === 'export'"
+        :id="`${id}-panel-export`"
+        :aria-labelledby="`${id}-tab-export`"
+        class="scroll-panel"
+        role="tabpanel"
+      >
+        <GenerationExportForm
+          :active="open && activeTab === 'export'"
+          :generation-result="generationResult"
+          @select="selectGeneration"
         />
       </div>
     </aside>

@@ -37,7 +37,7 @@ describe('PipeSidebar', () => {
     }
   })
 
-  it('should move focus across both tabs and wrap at both ends', async () => {
+  it('should move focus across all tabs and wrap at both ends', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
 
     const wrapper = mount(PipeSidebar, {
@@ -49,14 +49,15 @@ describe('PipeSidebar', () => {
     try {
       const tabs = wrapper.findAll<HTMLButtonElement>('[role="tab"]')
 
-      expect(tabs).toHaveLength(2)
+      expect(tabs).toHaveLength(3)
 
-      const [templates, generate] = tabs
+      const [templates, generate, exports] = tabs
 
       const steps = [
-        [templates!, 'ArrowLeft', generate!],
-        [generate!, 'ArrowRight', templates!],
-        [templates!, 'End', generate!],
+        [templates!, 'ArrowLeft', exports!],
+        [exports!, 'ArrowRight', templates!],
+        [templates!, 'End', exports!],
+        [exports!, 'ArrowLeft', generate!],
         [generate!, 'ArrowLeft', templates!],
         [templates!, 'ArrowRight', generate!],
         [generate!, 'Home', templates!],

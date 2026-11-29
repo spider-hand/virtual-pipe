@@ -3,6 +3,7 @@
 export * from './District';
 export * from './DistrictSearchError';
 export * from './GenerationCreate';
+export * from './GenerationList';
 export * from './GenerationStatus';
 export * from './GenerationStatusStatusEnum';
 export * from './HealthResponse';

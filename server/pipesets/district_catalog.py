@@ -135,6 +135,34 @@ def get_prefecture(code):
         ).fetchone()
 
 
+def get_generation_areas(district_codes, prefecture_codes):
+    if not CATALOG.is_file():
+        return {}
+
+    areas = {}
+    with duckdb.connect(str(CATALOG), read_only=True) as connection:
+        for table, codes in (
+            ("districts", district_codes),
+            ("prefectures", prefecture_codes),
+        ):
+            if not codes:
+                continue
+
+            rows = connection.execute(
+                f"SELECT code, label, label_en, bounds FROM {table} WHERE code IN (SELECT unnest(?))",
+                [list(codes)],
+            ).fetchall()
+            for code, label, label_en, bounds in rows:
+                areas[code] = {
+                    "code": code,
+                    "label": label,
+                    "label_en": label_en,
+                    "bounds": bounds,
+                }
+
+    return areas
+
+
 def search_districts(query):
     if not CATALOG.is_file():
         return None

@@ -1,6 +1,8 @@
 {
   "components": {
-    "EntityLayerControl": { "title": "生成結果" },
+    "EntityLayerControl": {
+      "title": "生成結果"
+    },
     "RoadDataStatus": {
       "roadDataRegion": "道路データの地域",
       "unknownRegion": "不明",
@@ -43,7 +45,8 @@
       "open": "管路ツールを開く",
       "close": "管路ツールを閉じる",
       "generate": "データを生成する",
-      "templates": "テンプレート"
+      "templates": "テンプレート",
+      "export": "エクスポート"
     },
     "TemplateUploadForm": {
       "name": "テンプレート名",
@@ -128,9 +131,22 @@
       "submitFailed": "生成を開始できませんでした。もう一度送信してください。",
       "notFound": "生成リクエストが見つかりません。",
       "statusUnavailable": "状態を取得できませんでした。自動的に再試行しています…",
+      "name": "名前",
+      "nameRequired": "名前を入力してください。",
+      "nameTooLong": "100文字以内、かつUTF-8で240バイト以内で入力してください。",
+      "nameInvalid": "ファイル名に使えない文字や予約名、末尾のピリオドは使えません。"
+    },
+    "GenerationExportForm": {
       "export": "エクスポート",
       "exporting": "エクスポート中…",
-      "exportFailed": "エクスポートに失敗しました。もう一度お試しください。"
+      "exportFailed": "エクスポートに失敗しました。もう一度お試しください。",
+      "dataset": "データセット",
+      "selectDataset": "データセットを選択",
+      "loading": "データセットを読み込み中…",
+      "loadFailed": "データセットを取得できませんでした。再試行してください。",
+      "retry": "再試行",
+      "empty": "生成済みのデータセットがありません。",
+      "areaUnavailable": "地域情報を取得できないため、地図を移動できません。エクスポートは利用できます。"
     }
   },
   "pages": {

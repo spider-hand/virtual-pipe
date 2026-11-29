@@ -23,9 +23,12 @@ const generationResult = shallowRef<GenerationMapResult | null>(null)
 
 const entityLayers = ref<EntityMapLayer[]>([])
 
-const showGeneration = (result: GenerationMapResult) => {
+const showGeneration = (result: GenerationMapResult | null) => {
+  areaBounds.value = result?.area ? [...result.area.bounds] : null
+  if (generationResult.value?.generationId === result?.generationId) return
+
   generationResult.value = result
-  entityLayers.value = result.files.map((file, index) => ({
+  entityLayers.value = (result?.files ?? []).map((file, index) => ({
     file,
     color: ENTITY_COLORS[index % ENTITY_COLORS.length]!,
     visible: true,
@@ -51,7 +54,7 @@ const getFitPadding = (width: number, height: number) => {
 }
 
 const selectArea = (area: District | Prefecture | null) => {
-  areaBounds.value = area?.bounds ?? null
+  areaBounds.value = area ? [...area.bounds] : null
 }
 </script>
 
@@ -74,6 +77,7 @@ const selectArea = (area: District | Prefecture | null) => {
         class="pipe-tools"
         @area-change="selectArea"
         @generation-complete="showGeneration"
+        @generation-select="showGeneration"
       />
     </div>
   </div>

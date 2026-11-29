@@ -7,17 +7,17 @@ import TemplateDefinitionPreview from '@/components/TemplateDefinitionPreview.vu
 import DistrictSearch from '@/components/DistrictSearch.vue'
 import FormField from '@/components/FormField.vue'
 import SelectField from '@/components/SelectField.vue'
-import { useGenerationExportQuery } from '@/composables/useGenerationExportQuery'
 import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import { useTemplatesQuery } from '@/composables/useTemplatesQuery'
 import { usePrefecturesQuery } from '@/composables/usePrefecturesQuery'
 import type { District, Prefecture } from '@/services'
 import type { GenerationMapResult } from '@/types/generationMap'
+import { getGenerationNameError } from '@/utils/generationName'
 import { isLatinQuery, normalizeLatinQuery } from '@/utils/areaSearch'
 
 const { t } = useI18n({ useScope: 'global' })
 
-const props = defineProps<{ active: boolean; generationResult?: GenerationMapResult | null }>()
+const props = defineProps<{ active: boolean }>()
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null]
@@ -38,13 +38,10 @@ const {
   createGeneration,
 } = useGenerationsQuery()
 
-const {
-  exportGeneration,
-  isGenerationExportPending,
-  isGenerationExportError,
-  generationExportError,
-  generationExportId,
-} = useGenerationExportQuery()
+const name = ref('')
+const nameTouched = ref(false)
+
+const nameError = computed(() => getGenerationNameError(name.value))
 
 const selectedTemplateId = ref('')
 
@@ -70,30 +67,38 @@ const areaType = ref<(typeof areaTypes)[number]>('district')
 const area = shallowRef<District | Prefecture | null>(null)
 
 const canCreateGeneration = computed(
-  () => Boolean(selectedTemplate.value?.definition && area.value) && !isGenerationBusy.value,
+  () =>
+    !nameError.value &&
+    Boolean(selectedTemplate.value?.definition && area.value) &&
+    !isGenerationBusy.value,
 )
 
-let submittedFiles: string[] = []
+let submittedResult: Omit<GenerationMapResult, 'generationId'> | undefined
 
 let notifiedGenerationId = ''
 
 watch(generation, (value) => {
-  if (value?.status !== 'succeeded' || value.id === notifiedGenerationId) return
+  if (value?.status !== 'succeeded' || value.id === notifiedGenerationId || !submittedResult) return
 
   notifiedGenerationId = value.id
-  emit('generationComplete', { generationId: value.id, files: [...submittedFiles] })
+  emit('generationComplete', { generationId: value.id, ...submittedResult })
 })
 
 const submit = () => {
+  nameTouched.value = true
+
   const definition = selectedTemplate.value?.definition
 
   if (!canCreateGeneration.value || !area.value || !definition) return
 
-  submittedFiles = definition.files
+  const files = definition.files
     .filter(({ columns }) => columns.some(({ rule }) => rule.kind === 'geometry'))
     .map(({ filename }) => filename)
 
+  submittedResult = { name: name.value.trim(), area: area.value, files }
+
   void createGeneration({
+    name: name.value.trim(),
     templateId: selectedTemplateId.value,
     ...(areaType.value === 'district'
       ? { districtId: area.value.code }
@@ -137,7 +142,21 @@ watch(areaType, () => {
 </script>
 
 <template>
-  <form class="generator" @submit.prevent="submit">
+  <form class="generator" novalidate @submit.prevent="submit">
+    <FormField :label="t('components.GenerationForm.name')">
+      <input
+        v-model="name"
+        class="text-input"
+        required
+        :disabled="isGenerationBusy"
+        :aria-invalid="(nameTouched && Boolean(nameError)) || undefined"
+        :aria-describedby="nameTouched && nameError ? `${id}-name-error` : undefined"
+        @blur="nameTouched = true"
+      />
+    </FormField>
+    <p v-if="nameTouched && nameError" :id="`${id}-name-error`" class="error" role="alert">
+      {{ t(`components.GenerationForm.${nameError}`) }}
+    </p>
     <div class="template-picker">
       <FormField :label="t('components.GenerationForm.template')">
         <SelectField
@@ -208,33 +227,6 @@ watch(areaType, () => {
         {{ generationFailureReason }}
       </template>
     </p>
-    <div v-if="generationResult" class="export-actions">
-      <button
-        type="button"
-        :disabled="isGenerationExportPending"
-        :aria-busy="isGenerationExportPending"
-        @click="exportGeneration(generationResult.generationId)"
-      >
-        {{
-          t(
-            isGenerationExportPending
-              ? 'components.GenerationForm.exporting'
-              : 'components.GenerationForm.export',
-          )
-        }}
-      </button>
-      <p v-if="isGenerationExportPending" role="status">
-        {{ t('components.GenerationForm.exporting') }}
-      </p>
-      <p
-        v-if="isGenerationExportError && generationExportId === generationResult.generationId"
-        class="error"
-        role="alert"
-      >
-        {{ t('components.GenerationForm.exportFailed') }}
-        {{ generationExportError?.message }}
-      </p>
-    </div>
   </form>
 </template>
 
@@ -272,7 +264,6 @@ watch(areaType, () => {
   accent-color: var(--color-primary);
 }
 
-.export-actions,
 .template-picker {
   display: grid;
   gap: var(--space-xs);

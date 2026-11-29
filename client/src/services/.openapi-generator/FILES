@@ -10,6 +10,7 @@ index.ts
 models/District.ts
 models/DistrictSearchError.ts
 models/GenerationCreate.ts
+models/GenerationList.ts
 models/GenerationStatus.ts
 models/GenerationStatusStatusEnum.ts
 models/HealthResponse.ts

@@ -1,6 +1,8 @@
 {
   "components": {
-    "EntityLayerControl": { "title": "Generated entities" },
+    "EntityLayerControl": {
+      "title": "Generated entities"
+    },
     "RoadDataStatus": {
       "roadDataRegion": "Road data region",
       "unknownRegion": "Unknown",
@@ -43,7 +45,8 @@
       "open": "Open pipe tools",
       "close": "Close pipe tools",
       "generate": "Generate data",
-      "templates": "Template"
+      "templates": "Template",
+      "export": "Export"
     },
     "TemplateUploadForm": {
       "name": "Template name",
@@ -128,9 +131,22 @@
       "submitFailed": "Could not start generation. Try submitting again.",
       "notFound": "The generation could not be found.",
       "statusUnavailable": "Could not check the status. Retrying automatically…",
+      "name": "Name",
+      "nameRequired": "Enter a name.",
+      "nameTooLong": "Use at most 100 characters and 240 UTF-8 bytes.",
+      "nameInvalid": "Avoid characters or reserved names that cannot be used in filenames, and trailing periods."
+    },
+    "GenerationExportForm": {
       "export": "Export",
       "exporting": "Exporting…",
-      "exportFailed": "Export failed. Please try again."
+      "exportFailed": "Export failed. Please try again.",
+      "dataset": "Dataset",
+      "selectDataset": "Select a dataset",
+      "loading": "Loading datasets…",
+      "loadFailed": "Could not load datasets. Try again.",
+      "retry": "Try again",
+      "empty": "No generated datasets yet.",
+      "areaUnavailable": "Area information is unavailable, so the map cannot navigate to this dataset. Export is still available."
     }
   },
   "pages": {

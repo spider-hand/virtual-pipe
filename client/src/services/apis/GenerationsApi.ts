@@ -19,6 +19,11 @@ import {
     GenerationCreateToJSON,
 } from '../models/GenerationCreate';
 import {
+    type GenerationList,
+    GenerationListFromJSON,
+    GenerationListToJSON,
+} from '../models/GenerationList';
+import {
     type GenerationStatus,
     GenerationStatusFromJSON,
     GenerationStatusToJSON,
@@ -178,6 +183,43 @@ export class GenerationsApi extends runtime.BaseAPI {
      */
     async getGenerationStatus(requestParameters: GetGenerationStatusRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<GenerationStatus> {
         const response = await this.getGenerationStatusRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for listGenerations without sending the request
+     */
+    async listGenerationsRequestOpts(): Promise<runtime.RequestOpts> {
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/generations/`;
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * List successful datasets, newest first, with area metadata and spatial filenames.
+     */
+    async listGenerationsRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<GenerationList>>> {
+        const requestOptions = await this.listGenerationsRequestOpts();
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => jsonValue.map(GenerationListFromJSON));
+    }
+
+    /**
+     * List successful datasets, newest first, with area metadata and spatial filenames.
+     */
+    async listGenerations(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<GenerationList>> {
+        const response = await this.listGenerationsRaw(initOverrides);
         return await response.value();
     }
 

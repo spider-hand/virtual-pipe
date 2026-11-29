@@ -8,7 +8,7 @@ import { createQueryClient } from '@/queryClient'
 
 const id = '7fc19571-3276-49e3-9ef0-4ccb7cd1d599'
 
-const input = { templateId: 'template', districtId: '01101' }
+const input = { name: '生成データ', templateId: 'template', districtId: '01101' }
 
 const accepted = () => Response.json({ id, status: 'queued' })
 
@@ -37,12 +37,12 @@ describe('dataset generation', () => {
 
   it.each([
     [
-      { templateId: 'template', districtId: '01101' },
-      { template_id: 'template', district_id: '01101' },
+      { name: '生成データ', templateId: 'template', districtId: '01101' },
+      { name: '生成データ', template_id: 'template', district_id: '01101' },
     ],
     [
-      { templateId: 'template', prefectureId: '01' },
-      { template_id: 'template', prefecture_id: '01' },
+      { name: '生成データ', templateId: 'template', prefectureId: '01' },
+      { name: '生成データ', template_id: 'template', prefecture_id: '01' },
     ],
   ])('should submit the selected template and area: %j', async (input, payload) => {
     await query.createGeneration(input)

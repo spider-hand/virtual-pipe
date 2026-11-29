@@ -32,6 +32,23 @@ paths:
                 $ref: '#/components/schemas/DistrictSearchError'
           description: ''
   /api/generations/:
+    get:
+      operationId: listGenerations
+      description: List successful datasets, newest first, with area metadata and
+        spatial filenames.
+      tags:
+      - generations
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GenerationList'
+          description: ''
     post:
       operationId: createGeneration
       tags:
@@ -58,7 +75,7 @@ paths:
                 $ref: '#/components/schemas/GenerationStatus'
           description: ''
         '400':
-          description: Invalid template or area selection.
+          description: Invalid dataset name, template, or area selection.
         '503':
           description: Generation queue unavailable.
   /api/generations/{id}/:
@@ -341,6 +358,10 @@ components:
     GenerationCreate:
       type: object
       properties:
+        name:
+          type: string
+          description: Dataset name used as the ZIP filename (at most 240 UTF-8 bytes).
+          maxLength: 100
         template_id:
           type: string
           format: uuid
@@ -351,7 +372,39 @@ components:
           type: string
           maxLength: 2
       required:
+      - name
       - template_id
+    GenerationList:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        district_id:
+          type: string
+        prefecture_id:
+          type: string
+        area:
+          allOf:
+          - $ref: '#/components/schemas/District'
+          nullable: true
+        files:
+          type: array
+          items:
+            type: string
+      required:
+      - area
+      - created_at
+      - district_id
+      - files
+      - id
+      - name
+      - prefecture_id
     GenerationStatus:
       type: object
       properties:

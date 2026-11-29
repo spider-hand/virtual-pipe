@@ -6,6 +6,8 @@ import django.core.validators
 import django.db.models.deletion
 from django.db import migrations, models
 
+import pipesets.models.generation
+
 # Keep this SQL fixed so the initial migration remains reproducible.
 entity_mvt_sql = Path(__file__).resolve().parents[1] / "functions" / "entity_mvt.sql"
 
@@ -114,6 +116,15 @@ class Migration(migrations.Migration):
                         editable=False,
                         primary_key=True,
                         serialize=False,
+                    ),
+                ),
+                (
+                    "name",
+                    models.CharField(
+                        max_length=100,
+                        validators=[
+                            pipesets.models.generation.validate_generation_name
+                        ],
                     ),
                 ),
                 ("created_at", models.DateTimeField(auto_now_add=True)),

@@ -2,10 +2,15 @@ from django.core.exceptions import ValidationError
 from rest_framework import serializers
 
 from pipesets.models import Generation, Template
+from pipesets.serializers.district import DistrictSerializer
 from pipesets.serializers.fields import TextField
 
 
 class GenerationCreateSerializer(serializers.Serializer):
+    name = TextField(
+        max_length=100,
+        help_text="Dataset name used as the ZIP filename (at most 240 UTF-8 bytes).",
+    )
     template_id = serializers.PrimaryKeyRelatedField(
         pk_field=serializers.UUIDField(),
         queryset=Template.objects.filter(status=Template.Status.SUCCEEDED).exclude(
@@ -32,6 +37,7 @@ class GenerationCreateSerializer(serializers.Serializer):
             )
 
         generation = Generation(
+            name=attrs["name"],
             template=attrs["template_id"],
             district_id=attrs.get("district_id", ""),
             prefecture_id=attrs.get("prefecture_id", ""),
@@ -56,3 +62,13 @@ class GenerationStatusSerializer(serializers.Serializer):
             data.pop("failure_reason", None)
 
         return data
+
+
+class GenerationListSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    district_id = serializers.CharField(allow_blank=True)
+    prefecture_id = serializers.CharField(allow_blank=True)
+    area = DistrictSerializer(allow_null=True)
+    files = serializers.ListField(child=serializers.CharField())

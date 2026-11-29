@@ -74,7 +74,7 @@ describe('MapPage', () => {
 
       const wrapper = mountMap()
 
-      const panel = wrapper.get('[role="tabpanel"]:has([role="combobox"])')
+      const panel = wrapper.get('[role="tabpanel"][id$="-generate"]')
       expect(panel.isVisible()).toBe(false)
       await wrapper.get('[role="tab"][aria-controls$="-generate"]').trigger('click')
       if (areaType === 'prefecture') {
@@ -157,7 +157,7 @@ describe('generation result visibility', () => {
     const files = Array.from({ length: 13 }, (_, index) => `file-${index}.csv`)
     wrapper
       .getComponent(PipeSidebar)
-      .vm.$emit('generationComplete', { generationId: 'first', files })
+      .vm.$emit('generationComplete', { generationId: 'first', name: 'First', area: null, files })
     await flushPromises()
     const map = wrapper.getComponent(MapComponent)
     const initialLayers = map.props('entityLayers')!
@@ -173,9 +173,12 @@ describe('generation result visibility', () => {
     })
     expect(map.props('generationResult')?.generationId).toBe('first')
 
-    wrapper
-      .getComponent(PipeSidebar)
-      .vm.$emit('generationComplete', { generationId: 'second', files: ['new.csv'] })
+    wrapper.getComponent(PipeSidebar).vm.$emit('generationComplete', {
+      generationId: 'second',
+      name: 'Second',
+      area: null,
+      files: ['new.csv'],
+    })
     await flushPromises()
     expect(map.props('generationResult')?.generationId).toBe('second')
     expect(map.props('entityLayers')).toEqual([
@@ -184,4 +187,91 @@ describe('generation result visibility', () => {
     expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(1)
     wrapper.unmount()
   })
+})
+
+it('should navigate and replace layers for the exported dataset while preserving generation inputs', async () => {
+  const generationArea = {
+    code: '14',
+    label: '神奈川県',
+    label_en: 'Kanagawa',
+    bounds: [139, 35, 140, 36],
+  }
+
+  const datasets = [
+    {
+      id: 'first',
+      name: 'First',
+      created_at: '2026-11-30T12:00:00Z',
+      district_id: '13101',
+      prefecture_id: '',
+      files: ['lines.csv'],
+      area: {
+        code: '13101',
+        label: '東京都 千代田区',
+        label_en: 'Tokyo Chiyoda',
+        bounds: [139.7, 35.6, 139.8, 35.7],
+      },
+    },
+    {
+      id: 'second',
+      name: 'Second',
+      created_at: '2026-11-29T12:00:00Z',
+      district_id: '',
+      prefecture_id: '01',
+      files: ['points.parquet'],
+      area: { code: '01', label: '北海道', label_en: 'Hokkaido', bounds: [140, 41, 146, 46] },
+    },
+  ]
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>().mockImplementation(async (url) => {
+      if (String(url).startsWith('/api/generations/')) return Response.json(datasets)
+      if (String(url).startsWith('/api/prefectures/')) return Response.json([generationArea])
+      return Response.json([])
+    }),
+  )
+
+  const wrapper = mount(MapPage, {
+    global: { stubs: { Map: true, RoadDataStatus: true }, plugins: createTestPlugins() },
+  })
+
+  try {
+    const map = wrapper.getComponent(MapComponent)
+    const generate = wrapper.get('[id$="-panel-generate"]')
+    const exports = wrapper.get('[id$="-panel-export"]')
+
+    await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
+    await generate.get('input.text-input').setValue('Next dataset')
+    await generate.get('input[value="prefecture"]').setValue(true)
+    await flushPromises()
+    await generate.get('input[role="combobox"]').trigger('focus')
+    await generate.get('[role="option"]').trigger('click')
+    expect(map.props('areaBounds')).toEqual(generationArea.bounds)
+
+    await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
+    await flushPromises()
+    expect(map.props('generationResult')?.generationId).toBe('first')
+    expect(map.props('areaBounds')).toEqual(datasets[0]!.area.bounds)
+    await wrapper.get('input[type="checkbox"]').setValue(false)
+    await exports.get('select').setValue('second')
+    expect(map.props('generationResult')?.generationId).toBe('second')
+    expect(map.props('areaBounds')).toEqual(datasets[1]!.area.bounds)
+    expect(map.props('entityLayers')).toEqual([
+      { file: 'points.parquet', color: ENTITY_COLORS[0], visible: true },
+    ])
+
+    await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
+    expect(map.props('areaBounds')).toEqual(generationArea.bounds)
+    expect(generate.get('input.text-input').element.value).toBe('Next dataset')
+    expect(generate.get('input[role="combobox"]').element.value).toBe('神奈川県')
+    expect(generate.find('button[aria-busy]').exists()).toBe(false)
+    await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
+    await flushPromises()
+    expect(exports.get('select').element.value).toBe('second')
+    expect(map.props('areaBounds')).toEqual(datasets[1]!.area.bounds)
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
 })

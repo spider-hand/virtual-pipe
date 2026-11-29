@@ -39,7 +39,12 @@ vi.mock('maplibre-gl', () => ({
   setWorkerUrl: vi.fn<() => void>(),
 }))
 
-const result = { generationId: 'first', files: ['pipes.csv', 'points.csv', 'areas.csv'] }
+const result = {
+  generationId: 'first',
+  name: 'First',
+  area: null,
+  files: ['pipes.csv', 'points.csv', 'areas.csv'],
+}
 
 const layers = result.files.map((file, index) => ({
   file,
