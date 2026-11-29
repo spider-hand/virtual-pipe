@@ -37,8 +37,21 @@ describe('template upload form', () => {
     const wrapper = render()
     expect(wrapper.get('input:not([type])').element.value).toBe('')
     expect(wrapper.findAll('li')).toHaveLength(0)
+    expect(wrapper.get('input[type="file"]').attributes('hidden')).toBeDefined()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('should open file selection from the choose files button', async () => {
+    const wrapper = render()
+    const input = wrapper.get<HTMLInputElement>('input[type="file"]')
+    const click = vi.spyOn(input.element, 'click').mockImplementation(() => {})
+
+    await wrapper.get('.drop-zone button').trigger('click')
+
+    expect(click).toHaveBeenCalledOnce()
+    click.mockRestore()
     wrapper.unmount()
   })
 

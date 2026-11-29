@@ -88,7 +88,7 @@ const ruleDetails = (rule: TemplateRule) => {
 .file {
   display: grid;
   min-width: 0;
-  gap: var(--space-xs);
+  gap: var(--space-xxs);
   overflow-wrap: anywhere;
 }
 
@@ -99,11 +99,7 @@ const ruleDetails = (rule: TemplateRule) => {
 h2,
 h3 {
   margin: 0;
-}
-
-h2,
-h3 {
-  font: var(--font-title-sm);
+  font: var(--font-body-sm);
 }
 
 .preview {

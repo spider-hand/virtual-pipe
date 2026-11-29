@@ -14,6 +14,8 @@ const id = useId()
 const name = ref('')
 const nameTouched = ref(false)
 
+const fileInput = ref<HTMLInputElement | null>(null)
+
 const files = shallowRef<File[]>([])
 const filesTouched = ref(false)
 
@@ -84,18 +86,24 @@ const submit = () => {
       @dragover.prevent
       @drop.prevent="appendFiles($event.dataTransfer?.files ?? null)"
     >
-      <FormField :label="t('components.TemplateUploadForm.files')">
-        <span :id="`${id}-hint`">{{ t('components.TemplateUploadForm.dropHint') }}</span>
-        <input
-          type="file"
-          multiple
-          accept=".csv,.parquet"
-          :disabled="isTemplateBusy"
-          :aria-invalid="Boolean(filesError) || undefined"
-          :aria-describedby="`${id}-hint${filesError ? ` ${id}-files-error` : ''}`"
-          @change="selectFiles"
-        />
-      </FormField>
+      <p :id="`${id}-hint`">{{ t('components.TemplateUploadForm.dropHint') }}</p>
+      <button
+        type="button"
+        :disabled="isTemplateBusy"
+        :aria-describedby="`${id}-hint${filesError ? ` ${id}-files-error` : ''}`"
+        @click="fileInput?.click()"
+      >
+        {{ t('components.TemplateUploadForm.chooseFiles') }}
+      </button>
+      <input
+        ref="fileInput"
+        type="file"
+        hidden
+        multiple
+        accept=".csv,.parquet"
+        :disabled="isTemplateBusy"
+        @change="selectFiles"
+      />
     </div>
     <p v-if="filesError" :id="`${id}-files-error`" class="error" role="alert">
       {{ t(`components.TemplateUploadForm.${filesError}`) }}
@@ -138,19 +146,12 @@ const submit = () => {
 }
 
 .drop-zone {
+  display: grid;
+  gap: var(--space-xs);
   min-width: 0;
   padding: var(--space-md);
   border: 1px dashed var(--color-muted);
   border-radius: var(--radius-md);
-}
-
-input[type='file'] {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding-top: var(--space-xs);
-  color: var(--color-ink);
-  font: inherit;
 }
 
 .files {

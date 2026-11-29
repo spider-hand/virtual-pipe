@@ -186,7 +186,7 @@ watch(areaType, () => {
       @select="setArea"
       @clear-selection="setArea(null)"
     />
-    <button type="submit" :disabled="!canCreateGeneration">
+    <button class="generate" type="submit" :disabled="!canCreateGeneration">
       {{ t('components.GenerationForm.submit') }}
     </button>
     <p
@@ -263,6 +263,21 @@ button {
 
 button:hover:not(:disabled) {
   background: var(--color-surface-strong);
+}
+
+.generate {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.generate:hover:not(:disabled) {
+  background: var(--color-primary-active);
+}
+
+.generate:disabled {
+  background: var(--color-primary-disabled);
+  color: var(--color-body);
+  opacity: 1;
 }
 
 button:focus-visible {
