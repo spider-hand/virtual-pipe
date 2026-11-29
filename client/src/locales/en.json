@@ -43,7 +43,8 @@
       "close": "Close pipe tools",
       "attributes": "Attribute Set",
       "generate": "Generate Pipes",
-      "export": "Export"
+      "export": "Export",
+      "templates": "Template"
     },
     "PipeSetSelector": {
       "label": "Pipe set",
@@ -143,6 +144,33 @@
       "newSet": "New Attribute Set",
       "setNameTooLong": "Use 255 characters or fewer.",
       "attributesRequired": "Add at least one attribute."
+    },
+    "TemplateUploadForm": {
+      "name": "Template name",
+      "nameRequired": "Enter a template name.",
+      "nameTooLong": "Use 255 characters or fewer.",
+      "files": "Sample files",
+      "dropHint": "Drop files here or choose files.",
+      "remove": "Remove",
+      "removeFile": "Remove {name}",
+      "submit": "Upload template",
+      "filesRequired": "Choose at least one file.",
+      "tooManyFiles": "Choose at most 20 files.",
+      "duplicateFiles": "File names must be unique. Remove the duplicate files.",
+      "unsupportedFiles": "Choose CSV or Parquet files.",
+      "invalidFilenames": "Use file names of at most 255 characters without paths or control characters.",
+      "fileTooLarge": "Each file must be 20 MiB or smaller.",
+      "filesTooLarge": "The total file size must be 100 MiB or smaller.",
+      "submitting": "Creating template…",
+      "uploading": "Uploading files…",
+      "queued": "Waiting for analysis…",
+      "analyzing": "Analyzing files…",
+      "succeeded": "Template analysis complete.",
+      "failed": "Template analysis failed.",
+      "submitFailed": "Could not create the template. Try submitting again.",
+      "uploadFailed": "Could not upload the files. Submit again to create a new template.",
+      "notFound": "The template could not be found.",
+      "statusUnavailable": "Could not check the status. Retrying automatically…"
     }
   },
   "pages": {

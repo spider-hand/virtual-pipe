@@ -43,7 +43,8 @@
       "close": "管路ツールを閉じる",
       "attributes": "属性セット",
       "generate": "管路を生成",
-      "export": "エクスポート"
+      "export": "エクスポート",
+      "templates": "テンプレート"
     },
     "PipeSetSelector": {
       "label": "管路セット",
@@ -143,6 +144,33 @@
       "newSet": "新しい属性セット",
       "setNameTooLong": "255文字以内で入力してください。",
       "attributesRequired": "属性を1つ以上追加してください。"
+    },
+    "TemplateUploadForm": {
+      "name": "テンプレート名",
+      "nameRequired": "テンプレート名を入力してください。",
+      "nameTooLong": "255文字以内で入力してください。",
+      "files": "サンプルファイル",
+      "dropHint": "ここにファイルをドロップするか、ファイルを選択してください。",
+      "remove": "削除",
+      "removeFile": "{name}を削除",
+      "submit": "テンプレートをアップロード",
+      "filesRequired": "ファイルを1つ以上選択してください。",
+      "tooManyFiles": "ファイルは20個以下にしてください。",
+      "duplicateFiles": "同じ名前のファイルがあります。重複するファイルを削除してください。",
+      "unsupportedFiles": "CSVまたはParquetファイルを選択してください。",
+      "invalidFilenames": "ファイル名は255文字以内とし、パスや制御文字を含めないでください。",
+      "fileTooLarge": "各ファイルを20 MiB以下にしてください。",
+      "filesTooLarge": "ファイルの合計サイズを100 MiB以下にしてください。",
+      "submitting": "テンプレートを作成中…",
+      "uploading": "ファイルをアップロード中…",
+      "queued": "分析待ち…",
+      "analyzing": "ファイルを分析中…",
+      "succeeded": "テンプレートの分析が完了しました。",
+      "failed": "テンプレートの分析に失敗しました。",
+      "submitFailed": "テンプレートを作成できませんでした。再度送信してください。",
+      "uploadFailed": "ファイルをアップロードできませんでした。再送信すると新しいテンプレートを作成します。",
+      "notFound": "テンプレートが見つかりません。",
+      "statusUnavailable": "処理状況を取得できませんでした。自動で再試行します…"
     }
   },
   "pages": {

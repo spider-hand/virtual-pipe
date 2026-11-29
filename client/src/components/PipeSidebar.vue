@@ -3,6 +3,7 @@ import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import { nextTick, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import TemplateUploadForm from '@/components/TemplateUploadForm.vue'
 import AttributeSetEditor from '@/components/AttributeSetEditor.vue'
 import PipeSetExport from '@/components/PipeSetExport.vue'
 import PipeSetGenerator from '@/components/PipeSetGenerator.vue'
@@ -19,8 +20,8 @@ const emit = defineEmits<{
   pipesetReady: [id: string]
 }>()
 
-const tabs = ['attributes', 'generate', 'export'] as const
-const activeTab = ref<(typeof tabs)[number]>('attributes')
+const tabs = ['templates', 'attributes', 'generate', 'export'] as const
+const activeTab = ref<(typeof tabs)[number]>('templates')
 
 const id = useId()
 
@@ -113,6 +114,16 @@ const moveTab = async (event: KeyboardEvent) => {
           <PanelLeftClose aria-hidden="true" :size="20" />
         </button>
       </header>
+
+      <div
+        v-show="activeTab === 'templates'"
+        :id="`${id}-panel-templates`"
+        :aria-labelledby="`${id}-tab-templates`"
+        class="scroll-panel"
+        role="tabpanel"
+      >
+        <TemplateUploadForm />
+      </div>
 
       <div
         v-show="activeTab === 'attributes'"

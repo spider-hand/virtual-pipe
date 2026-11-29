@@ -7,6 +7,36 @@ import PipeSidebar from '@/components/PipeSidebar.vue'
 import { createQueryClient } from '@/queryClient'
 
 describe('PipeSidebar', () => {
+  it('should show templates by default and preserve the upload draft across tabs and reopening', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
+
+    const wrapper = mount(
+      defineComponent({
+        components: { PipeSidebar },
+        setup: () => ({ open: ref(true) }),
+        template: '<PipeSidebar v-model:open="open" />',
+      }),
+      { global: { plugins: createTestPlugins() } },
+    )
+
+    try {
+      const templateTab = wrapper.get('[role="tab"][id$="-templates"]')
+      const input = wrapper.get('[id$="-panel-templates"] input:not([type])')
+
+      expect(templateTab.attributes('aria-selected')).toBe('true')
+      await input.setValue('Sample template')
+      await wrapper.get('[role="tab"][id$="-attributes"]').trigger('click')
+      await templateTab.trigger('click')
+      await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
+      await wrapper.get('button[aria-label="Open pipe tools"]').trigger('click')
+      expect(input.isVisible()).toBe(true)
+      expect(input.element.value).toBe('Sample template')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('should preserve the draft across keyboard tab changes and reopening', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
 
@@ -19,18 +49,19 @@ describe('PipeSidebar', () => {
       { global: { plugins: createTestPlugins() }, attachTo: document.body },
     )
 
-    const [attributes, generate] = wrapper.findAll('[role="tab"]')
+    const [, attributes, generate] = wrapper.findAll('[role="tab"]')
 
     const name = wrapper.get('[role="tabpanel"][id$="-attributes"] input')
 
     try {
+      await attributes!.trigger('click')
       await name.setValue('Water mains')
       await attributes!.trigger('keydown', { key: 'ArrowRight' })
       await flushPromises()
       expect(generate!.attributes('aria-selected')).toBe('true')
       expect(document.activeElement).toBe(generate!.element)
 
-      await generate!.trigger('keydown', { key: 'Home' })
+      await generate!.trigger('keydown', { key: 'ArrowLeft' })
       expect(name.isVisible()).toBe(true)
       expect(name.element.value).toBe('Water mains')
 
@@ -49,7 +80,7 @@ describe('PipeSidebar', () => {
       vi.unstubAllGlobals()
     }
   })
-  it('should move focus across all three tabs and wrap at both ends', async () => {
+  it('should move focus across all four tabs and wrap at both ends', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
 
     const wrapper = mount(PipeSidebar, {
@@ -61,15 +92,15 @@ describe('PipeSidebar', () => {
     try {
       const tabs = wrapper.findAll<HTMLButtonElement>('[role="tab"]')
 
-      const [attributes, generate, exportTab] = tabs
+      const [templates, attributes, generate, exportTab] = tabs
 
       const steps = [
-        [attributes!, 'ArrowLeft', exportTab!],
-        [exportTab!, 'ArrowRight', attributes!],
+        [templates!, 'ArrowLeft', exportTab!],
+        [exportTab!, 'ArrowRight', templates!],
         [attributes!, 'End', exportTab!],
         [exportTab!, 'ArrowLeft', generate!],
         [generate!, 'ArrowRight', exportTab!],
-        [exportTab!, 'Home', attributes!],
+        [exportTab!, 'Home', templates!],
       ] as const
 
       for (const [from, key, to] of steps) {
@@ -112,7 +143,7 @@ describe('PipeSidebar', () => {
     })
 
     try {
-      const [attributes, generate] = wrapper.findAll('[role="tab"]')
+      const [, attributes, generate] = wrapper.findAll('[role="tab"]')
 
       const panel = wrapper.get('[role="tabpanel"][id$="-generate"]')
       await generate!.trigger('click')
