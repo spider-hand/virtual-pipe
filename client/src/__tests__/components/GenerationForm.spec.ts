@@ -42,7 +42,7 @@ describe('template selection', () => {
     expect(request).not.toHaveBeenCalled()
     expect(wrapper.get('select').element.value).toBe('')
     expect(wrapper.find('section').exists()).toBe(false)
-    expect(wrapper.find('button[type="submit"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
     await wrapper.setProps({ active: true })
     await flushPromises()
@@ -157,4 +157,158 @@ describe('template selection', () => {
       expect(wrapper.find('input[role="combobox"]').exists()).toBe(true)
     },
   )
+})
+
+const generationId = '7fc19571-3276-49e3-9ef0-4ccb7cd1d599'
+
+const district = { code: '01101', label: '札幌市中央区', bounds: [141, 43, 142, 44] }
+
+const prefecture = { code: '01', label: '北海道', bounds: [140, 41, 146, 46] }
+
+const respondToGeneration = (
+  creationStatus = 201,
+  statusResponse = () => Response.json({ id: generationId, status: 'queued' }),
+) => {
+  const request = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+    const path = String(url)
+    if (path === '/api/generations/' && init?.method === 'POST') {
+      return creationStatus === 201
+        ? Response.json({ id: generationId, status: 'queued' }, { status: 201 })
+        : new Response(null, { status: creationStatus })
+    }
+    if (path.startsWith('/api/generations/')) return statusResponse()
+    if (path.startsWith('/api/templates/')) return Response.json([template])
+    if (path.startsWith('/api/prefectures/')) return Response.json([prefecture])
+    if (path.startsWith('/api/districts/')) return Response.json([district])
+
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  vi.stubGlobal('fetch', request)
+  return request
+}
+
+const selectGenerationInputs = async (wrapper: ReturnType<typeof render>, areaType: string) => {
+  await flushPromises()
+  await wrapper.get('select').setValue(template.id)
+  if (areaType === 'prefecture') {
+    await wrapper.get('input[value="prefecture"]').setValue(true)
+  }
+  const search = wrapper.get('input[role="combobox"]')
+  await search.trigger('focus')
+  await search.setValue(areaType === 'district' ? '札幌' : '北海道')
+  await vi.advanceTimersByTimeAsync(200)
+  await flushPromises()
+  await wrapper.get('[role="option"]').trigger('click')
+}
+
+describe('generation submission', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    ['district', { district_id: '01101' }],
+    ['prefecture', { prefecture_id: '01' }],
+  ])(
+    'should submit the selected template and %s and keep polling while the tab is hidden',
+    async (areaType, area) => {
+      vi.useFakeTimers()
+      const request = respondToGeneration()
+      const wrapper = render()
+      await flushPromises()
+      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+      await wrapper.get('select').setValue(template.id)
+      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+      await selectGenerationInputs(wrapper, areaType)
+      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      const post = request.mock.calls.find(([, init]) => init?.method === 'POST')!
+      expect(JSON.parse(post[1]!.body as string)).toEqual({ template_id: template.id, ...area })
+      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+      expect(wrapper.get<HTMLSelectElement>('select').element.disabled).toBe(true)
+      expect(wrapper.get<HTMLFieldSetElement>('fieldset').element.disabled).toBe(true)
+      expect(wrapper.get<HTMLInputElement>('input[role="combobox"]').element.disabled).toBe(true)
+      expect(wrapper.get('[role="status"]').text()).toBe('Waiting for generation…')
+      await wrapper.setProps({ active: false })
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(
+        request.mock.calls.some(([url]) => String(url) === `/api/generations/${generationId}/`),
+      ).toBe(true)
+    },
+  )
+
+  it.each([
+    [
+      'succeeded',
+      () => Response.json({ id: generationId, status: 'succeeded' }),
+      'Generation complete.',
+      'status',
+      false,
+    ],
+    [
+      'failed',
+      () =>
+        Response.json({ id: generationId, status: 'failed', failure_reason: 'Queue unavailable' }),
+      'Generation failed. Queue unavailable',
+      'alert',
+      false,
+    ],
+    [
+      'not found',
+      () => new Response(null, { status: 404 }),
+      'The generation could not be found.',
+      'alert',
+      false,
+    ],
+    [
+      'temporarily unavailable',
+      () => new Response(null, { status: 503 }),
+      'Could not check the status. Retrying automatically…',
+      'alert',
+      true,
+    ],
+    [
+      'generating',
+      () => Response.json({ id: generationId, status: 'generating' }),
+      'Generating dataset…',
+      'status',
+      true,
+    ],
+  ] as const)(
+    'should show feedback when generation is %s',
+    async (_, response, message, role, busy) => {
+      vi.useFakeTimers()
+      respondToGeneration(201, response)
+      const wrapper = render()
+      await selectGenerationInputs(wrapper, 'prefecture')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(wrapper.get(`[role="${role}"]`).text()).toBe(message)
+      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(busy)
+    },
+  )
+
+  it('should allow submitting again after creation fails', async () => {
+    vi.useFakeTimers()
+    const request = respondToGeneration(503)
+    const wrapper = render()
+    await selectGenerationInputs(wrapper, 'prefecture')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not start generation.')
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(2)
+  })
+
+  it('should require selecting a new area after changing the area type', async () => {
+    vi.useFakeTimers()
+    respondToGeneration()
+    const wrapper = render()
+    await selectGenerationInputs(wrapper, 'district')
+    await wrapper.get('input[value="prefecture"]').setValue(true)
+    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+  })
 })

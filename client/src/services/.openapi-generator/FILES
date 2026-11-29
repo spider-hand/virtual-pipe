@@ -1,4 +1,5 @@
 apis/DistrictsApi.ts
+apis/GenerationsApi.ts
 apis/HealthApi.ts
 apis/PrefecturesApi.ts
 apis/RoadDataApi.ts
@@ -8,6 +9,9 @@ apis/index.ts
 index.ts
 models/District.ts
 models/DistrictSearchError.ts
+models/GenerationCreate.ts
+models/GenerationStatus.ts
+models/GenerationStatusStatusEnum.ts
 models/HealthResponse.ts
 models/NullEnum.ts
 models/Prefecture.ts

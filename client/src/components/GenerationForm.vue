@@ -7,6 +7,7 @@ import TemplateDefinitionPreview from '@/components/TemplateDefinitionPreview.vu
 import DistrictSearch from '@/components/DistrictSearch.vue'
 import FormField from '@/components/FormField.vue'
 import SelectField from '@/components/SelectField.vue'
+import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import { useTemplatesQuery } from '@/composables/useTemplatesQuery'
 import { usePrefecturesQuery } from '@/composables/usePrefecturesQuery'
 import type { District, Prefecture } from '@/services'
@@ -26,6 +27,9 @@ const { templates, isTemplatesFetching, isTemplatesError, loadTemplates } = useT
   toRef(() => props.active),
 )
 
+const { generationStatus, generationFailureReason, isGenerationBusy, createGeneration } =
+  useGenerationsQuery()
+
 const selectedTemplateId = ref('')
 
 const selectedTemplate = computed(() =>
@@ -41,9 +45,28 @@ watch(templates, () => {
   if (!selectedTemplate.value) selectedTemplateId.value = ''
 })
 
+const isGenerationError = computed(() =>
+  ['submitFailed', 'failed', 'notFound', 'statusUnavailable'].includes(generationStatus.value),
+)
+
 const areaTypes = ['district', 'prefecture'] as const
 const areaType = ref<(typeof areaTypes)[number]>('district')
 const area = shallowRef<District | Prefecture | null>(null)
+
+const canCreateGeneration = computed(
+  () => Boolean(selectedTemplate.value?.definition && area.value) && !isGenerationBusy.value,
+)
+
+const submit = () => {
+  if (!canCreateGeneration.value || !area.value) return
+
+  void createGeneration({
+    templateId: selectedTemplateId.value,
+    ...(areaType.value === 'district'
+      ? { districtId: area.value.code }
+      : { prefectureId: area.value.code }),
+  })
+}
 
 const prefectureSearch = ref('')
 
@@ -81,13 +104,15 @@ watch(areaType, () => {
 </script>
 
 <template>
-  <div class="generator">
+  <form class="generator" @submit.prevent="submit">
     <div class="template-picker">
       <FormField :label="t('components.GenerationForm.template')">
         <SelectField
           v-model="selectedTemplateId"
           :options="options"
-          :disabled="isTemplatesFetching || isTemplatesError || !templates.length"
+          :disabled="
+            isGenerationBusy || isTemplatesFetching || isTemplatesError || !templates.length
+          "
         />
       </FormField>
       <p v-if="isTemplatesFetching" role="status">
@@ -111,7 +136,7 @@ watch(areaType, () => {
       </p>
     </template>
 
-    <fieldset class="area-types">
+    <fieldset class="area-types" :disabled="isGenerationBusy">
       <legend>{{ t('components.GenerationForm.areaType') }}</legend>
       <label v-for="type in areaTypes" :key="type">
         <input v-model="areaType" type="radio" :name="`${id}-area-type`" :value="type" />
@@ -121,12 +146,14 @@ watch(areaType, () => {
 
     <DistrictSearch
       v-if="areaType === 'district'"
+      :disabled="isGenerationBusy"
       @select="setArea"
       @clear-selection="setArea(null)"
     />
     <AreaSearch
       v-else
       mode="prefecture"
+      :disabled="isGenerationBusy"
       :results="prefectureResults"
       :loading="isPrefecturesFetching"
       :unavailable="isPrefecturesError"
@@ -135,7 +162,20 @@ watch(areaType, () => {
       @select="setArea"
       @clear-selection="setArea(null)"
     />
-  </div>
+    <button type="submit" :disabled="!canCreateGeneration">
+      {{ t('components.GenerationForm.submit') }}
+    </button>
+    <p
+      v-if="generationStatus !== 'idle'"
+      :role="isGenerationError ? 'alert' : 'status'"
+      :class="{ error: isGenerationError }"
+    >
+      {{ t(`components.GenerationForm.${generationStatus}`) }}
+      <template v-if="generationStatus === 'failed' && generationFailureReason">
+        {{ generationFailureReason }}
+      </template>
+    </p>
+  </form>
 </template>
 
 <style scoped>
@@ -197,12 +237,17 @@ button {
   color: var(--color-ink);
 }
 
-button:hover {
+button:hover:not(:disabled) {
   background: var(--color-surface-strong);
 }
 
 button:focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 </style>

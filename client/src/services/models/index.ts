@@ -2,6 +2,9 @@
 /* eslint-disable */
 export * from './District';
 export * from './DistrictSearchError';
+export * from './GenerationCreate';
+export * from './GenerationStatus';
+export * from './GenerationStatusStatusEnum';
 export * from './HealthResponse';
 export * from './NullEnum';
 export * from './Prefecture';
