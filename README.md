@@ -6,11 +6,23 @@
 
 A local development tool for generating and exporting synthetic pipe data for a district in Japan.
 
+Prepare synthetic data for different product demos with minimal setup, including the attributes and related records needed to import into a data ingestion tool and populate demo screens.
+
 ## Motivation
 
 I got the idea from a couple of things I noticed at work:
+
 - We need realistic data for customer demos, but we can’t use real customer data for compliance reasons.
 - When a new feature or product updates pipe attributes, it often takes a while to prepare real data with those attributes.
+
+## Assumptions
+
+- Sample analysis uses best-effort inference to keep generation possible when the sample leaves details uncertain.
+- Related entities are generated one-to-one so each record has a corresponding related record.
+- Geometry generation prioritizes placement along roads. The selected district scopes road selection, but generated geometries may extend beyond its boundary.
+- Each input file represents one entity. Non-spatial files are treated as supplementary entities linked to a spatial entity through foreign keys. Non-spatial files without a foreign key relationship are rejected.
+
+These assumptions support demo preparation; successful ingestion still depends on the destination tool's requirements.
 
 ## Local setup
 
