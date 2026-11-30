@@ -81,7 +81,7 @@ def load_roads(generation):
             """
             SELECT ST_AsBinary(geom)
             FROM osm.roads
-            WHERE ST_Intersects(geom, ST_GeomFromWKB(%s, 4326))
+            WHERE ST_CoveredBy(geom, ST_GeomFromWKB(%s, 4326))
             ORDER BY osm_id
             """,
             [bytes(area[1])],

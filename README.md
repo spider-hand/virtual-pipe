@@ -19,10 +19,9 @@ I got the idea from a couple of things I noticed at work:
 
 - Sample analysis uses best-effort inference to keep generation possible when the sample leaves details uncertain.
 - Related entities are generated one-to-one so each record has a corresponding related record.
-- Geometry generation prioritizes placement along roads. The selected district scopes road selection, but generated geometries may extend beyond its boundary.
 - Each input file represents one entity. Non-spatial files are treated as supplementary entities linked to a spatial entity through foreign keys. Non-spatial files without a foreign key relationship are rejected.
 
-These assumptions support demo preparation; successful ingestion still depends on the destination tool's requirements.
+These assumptions aim to make generated datasets broadly usable across tools and reduce errors during import.
 
 ## Local setup
 

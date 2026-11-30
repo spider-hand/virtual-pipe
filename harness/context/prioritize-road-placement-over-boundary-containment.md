@@ -1,6 +1,6 @@
 # Prioritize road placement over boundary containment
 
-**Status** Accepted
+**Status** Suspended — replaced by [Require whole roads inside the selected area](require-whole-roads-inside-selected-area.md).
 
 ## Context
 

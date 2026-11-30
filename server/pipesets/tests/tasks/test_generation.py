@@ -74,6 +74,7 @@ def roads(monkeypatch):
                     "LINESTRING(139.69 35.61, 139.71 35.61)",
                     "LINESTRING(139.71 35.605, 139.71 35.615)",
                     "LINESTRING(140 36, 140.01 36.01)",
+                    "LINESTRING(139.705 35.605, 139.715 35.615)",
                 ],
                 start=1,
             ):
@@ -106,7 +107,7 @@ def roads(monkeypatch):
         pytest.param("string", id="string-keys-remain-text"),
     ],
 )
-def test_generation_uses_whole_intersecting_roads_and_reports_success(
+def test_generation_uses_only_whole_roads_covered_by_the_area_and_reports_success(
     generation, roads, client, area, key_type
 ):
     # Select the generation area and key type, and observe state when roads are loaded.
@@ -129,14 +130,19 @@ def test_generation_uses_whole_intersecting_roads_and_reports_success(
 
     entities = list(Entity.objects.filter(generation=generation).order_by("id"))
 
-    # Verify: Only intersecting roads are saved with typed keys and whole geometries, and the API reports success.
+    # Verify: Only roads covered by the area are saved with typed keys and whole geometries.
     assert [entity.attributes for entity in entities] == [
         {"id": index if key_type == "integer" else str(index)} for index in [1, 2]
     ]
-    assert entities[0].geometry.equals_exact(
-        GEOSGeometry("SRID=4326;LINESTRING(139.69 35.61,139.71 35.61)"), 1e-12
-    )
-    assert entities[0].geometry.extent[0] < 139.70
+    for entity, expected in zip(
+        entities,
+        [
+            "SRID=4326;LINESTRING(139.71 35.605,139.71 35.615)",
+            "SRID=4326;LINESTRING(139.705 35.605,139.715 35.615)",
+        ],
+        strict=True,
+    ):
+        assert entity.geometry.equals_exact(GEOSGeometry(expected), 1e-12)
     district, prefecture = roads
     (district if area.get("district_id") else prefecture).assert_called_once()
 
@@ -147,6 +153,111 @@ def test_generation_uses_whole_intersecting_roads_and_reports_success(
         "id": str(generation.id),
         "status": "succeeded",
     }
+
+
+@pytest.mark.parametrize(
+    "geometry_type",
+    [
+        pytest.param("LineString", id="line"),
+        pytest.param("Point", id="point"),
+        pytest.param("Polygon", id="polygon"),
+    ],
+)
+@pytest.mark.parametrize(
+    "road_wkt",
+    [
+        pytest.param(
+            "LINESTRING(139.70 35.61,139.71 35.61)",
+            id="endpoint-touches-boundary",
+        ),
+        pytest.param(
+            "LINESTRING(139.70 35.605,139.70 35.615)",
+            id="road-lies-on-boundary",
+        ),
+    ],
+)
+def test_roads_touching_the_boundary_generate_entities(
+    generation, roads, geometry_type, road_wkt
+):
+    # Keep one road touching the boundary and select the generated geometry type.
+    generation.template.definition = {
+        "files": [spatial_file("shapes.csv", geometry_type)]
+    }
+    generation.template.save()
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM osm.roads WHERE osm_id != 1")
+        cursor.execute(
+            "UPDATE osm.roads SET geom = ST_GeomFromText(%s, 4326) WHERE osm_id = 1",
+            [road_wkt],
+        )
+
+    # Run the dataset generation job.
+    generate_dataset.run(str(generation.id))
+    generation.refresh_from_db()
+
+    # Verify: Boundary contact allows an entity of the requested type to be generated.
+    assert generation.status == "succeeded", generation.failure_reason
+    entity = Entity.objects.get(generation=generation)
+    assert entity.attributes == {"id": 1}
+    assert entity.geometry.geom_type == geometry_type
+    road = GEOSGeometry(road_wkt, srid=4326)
+    if geometry_type == "LineString":
+        assert entity.geometry.equals_exact(road, 1e-12)
+    elif geometry_type == "Point":
+        assert road.distance(entity.geometry) < 1e-12
+    else:
+        assert entity.geometry.intersects(road)
+
+        # Verify: A polygon placed along the boundary may extend outside the area.
+        boundary = GEOSGeometry(memoryview(roads[0].return_value[1]), srid=4326)
+        if boundary.boundary.covers(road):
+            assert not boundary.covers(entity.geometry)
+
+
+@pytest.mark.parametrize(
+    "geometry_type",
+    [
+        pytest.param("LineString", id="line"),
+        pytest.param("Point", id="point"),
+        pytest.param("Polygon", id="polygon"),
+    ],
+)
+@pytest.mark.parametrize(
+    "road_wkt",
+    [
+        pytest.param(
+            "LINESTRING(139.69 35.61,139.71 35.61)",
+            id="road-crosses-boundary",
+        ),
+        pytest.param(
+            "LINESTRING(139.705 35.61,139.69 35.61,139.715 35.615)",
+            id="interior-endpoints-with-exterior-segment",
+        ),
+    ],
+)
+def test_only_roads_extending_outside_the_area_fail_generation_without_entities(
+    generation, roads, geometry_type, road_wkt
+):
+    # Keep only a road extending outside the area and select the geometry type.
+    generation.template.definition = {
+        "files": [spatial_file("shapes.csv", geometry_type)]
+    }
+    generation.template.save()
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM osm.roads WHERE osm_id != 1")
+        cursor.execute(
+            "UPDATE osm.roads SET geom = ST_GeomFromText(%s, 4326) WHERE osm_id = 1",
+            [road_wkt],
+        )
+
+    # Run the dataset generation job.
+    generate_dataset.run(str(generation.id))
+    generation.refresh_from_db()
+
+    # Verify: Without a wholly covered road, generation fails and saves no entities.
+    assert generation.status == "failed"
+    assert generation.failure_reason == "No roads were found in the selected area."
+    assert not Entity.objects.filter(generation=generation).exists()
 
 
 def test_related_files_generate_one_row_per_road_with_valid_keys_and_geometries(
@@ -235,10 +346,10 @@ def test_related_files_generate_one_row_per_road_with_valid_keys_and_geometries(
     assert [row.attributes["id"] for row in grouped["points.csv"]] == [1, 2]
 
     with connection.cursor() as cursor:
-        for index, entity in enumerate(grouped["points.csv"], start=1):
+        for road_id, entity in zip([2, 4], grouped["points.csv"], strict=True):
             cursor.execute(
                 "SELECT ST_DWithin(geom, ST_GeomFromWKB(%s, 4326), 1e-12) FROM osm.roads WHERE osm_id = %s",
-                [bytes(entity.geometry.wkb), index],
+                [bytes(entity.geometry.wkb), road_id],
             )
             assert cursor.fetchone()[0]
 
@@ -357,7 +468,7 @@ def test_missing_geographic_data_fails_without_entities(
             cursor.execute(
                 "DROP TABLE osm.roads"
                 if failure == "missing_roads"
-                else "DELETE FROM osm.roads WHERE osm_id < 3"
+                else "DELETE FROM osm.roads WHERE osm_id != 3"
             )
 
     # Run the dataset generation job.
