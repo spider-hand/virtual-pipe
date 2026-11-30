@@ -16,7 +16,7 @@ const props = defineProps<{ generationResult?: GenerationMapResult | null }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
-  areaChange: [area: District | Prefecture | null]
+  areaChange: [area: District | Prefecture | null, showBoundary: boolean]
   generationComplete: [result: GenerationMapResult]
   generationSelect: [result: GenerationMapResult | null]
 }>()
@@ -28,17 +28,17 @@ const generationArea = shallowRef<District | Prefecture | null>(null)
 
 const setGenerationArea = (area: District | Prefecture | null) => {
   generationArea.value = area
-  if (activeTab.value === 'generate') emit('areaChange', area)
+  if (activeTab.value === 'generate') emit('areaChange', area, true)
 }
 
 const selectGeneration = (result: GenerationMapResult | null) => {
   emit('generationSelect', result)
-  if (activeTab.value === 'export') emit('areaChange', result?.area ?? null)
+  if (activeTab.value === 'export') emit('areaChange', result?.area ?? null, false)
 }
 
 watch(activeTab, (tab) => {
-  if (tab === 'generate') emit('areaChange', generationArea.value)
-  if (tab === 'export') emit('areaChange', props.generationResult?.area ?? null)
+  if (tab === 'generate') emit('areaChange', generationArea.value, true)
+  if (tab === 'export') emit('areaChange', props.generationResult?.area ?? null, false)
 })
 
 const id = useId()

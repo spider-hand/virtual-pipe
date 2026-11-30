@@ -224,7 +224,7 @@ describe('generation result visibility', () => {
   })
 })
 
-it('should navigate and replace layers for the exported dataset while preserving generation inputs', async () => {
+it('should navigate to exported datasets without area boundaries while preserving generation inputs', async () => {
   // Prepare different areas and files for generation and saved dataset selection.
   const generationArea = {
     code: '14',
@@ -269,7 +269,7 @@ it('should navigate and replace layers for the exported dataset while preserving
   )
 
   const wrapper = mount(MapPage, {
-    global: { stubs: { Map: true, RoadDataStatus: true }, plugins: createTestPlugins() },
+    global: { stubs: { RoadDataStatus: true }, plugins: createTestPlugins() },
   })
 
   try {
@@ -287,14 +287,23 @@ it('should navigate and replace layers for the exported dataset while preserving
 
     // Verify that the map targets the draft generation area.
     expect(map.props('areaBounds')).toEqual(generationArea.bounds)
+    expect(setData).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'Polygon' }))
 
     // Open the export tab and wait for saved datasets.
     await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
     await flushPromises()
 
-    // Verify that the newest saved dataset and its area are selected for the map.
+    // Verify that the map frames the newest saved dataset without an area boundary.
     expect(map.props('generationResult')?.generationId).toBe('first')
     expect(map.props('areaBounds')).toEqual(datasets[0]!.area.bounds)
+    expect(fitBounds).toHaveBeenLastCalledWith(datasets[0]!.area.bounds, { padding: 48 })
+    expect(setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] })
+
+    // Finish loading the map while the export tab is active.
+    onLoad.mock.calls.at(-1)![1]()
+
+    // Verify that loading the map keeps the area boundary hidden.
+    expect(setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] })
 
     // Hide a file in the current dataset, then select another saved dataset.
     await wrapper.get('input[type="checkbox"]').setValue(false)
@@ -303,6 +312,8 @@ it('should navigate and replace layers for the exported dataset while preserving
     // Verify that the replacement dataset is selected and its file starts visible.
     expect(map.props('generationResult')?.generationId).toBe('second')
     expect(map.props('areaBounds')).toEqual(datasets[1]!.area.bounds)
+    expect(fitBounds).toHaveBeenLastCalledWith(datasets[1]!.area.bounds, { padding: 48 })
+    expect(setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] })
     expect(map.props('entityLayers')).toEqual([
       { file: 'points.parquet', color: ENTITY_COLORS[0], visible: true },
     ])
@@ -314,6 +325,7 @@ it('should navigate and replace layers for the exported dataset while preserving
 
     // Verify that the draft name, selected area, and its map position are preserved.
     expect(map.props('areaBounds')).toEqual(generationArea.bounds)
+    expect(setData).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'Polygon' }))
     expect(generate.get('input.text-input').element.value).toBe('Next dataset')
     expect(generate.get('input[role="combobox"]').element.value).toBe('神奈川県')
     expect(generate.find('button[aria-busy]').exists()).toBe(false)
@@ -322,11 +334,13 @@ it('should navigate and replace layers for the exported dataset while preserving
     await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
     await flushPromises()
 
-    // Verify that returning to exports restores the selected dataset and its map area.
+    // Verify that returning to exports restores the dataset area without its boundary.
     expect(exports.get('select').element.value).toBe('second')
     expect(map.props('areaBounds')).toEqual(datasets[1]!.area.bounds)
+    expect(setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] })
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
+    vi.clearAllMocks()
   }
 })

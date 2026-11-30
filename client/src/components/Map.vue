@@ -21,6 +21,7 @@ const props = defineProps<{
   generationResult?: GenerationMapResult | null
   entityLayers?: EntityMapLayer[]
   areaBounds: number[] | null
+  showAreaBoundary?: boolean
   getFitPadding: (width: number, height: number) => number | PaddingOptions
 }>()
 
@@ -180,12 +181,12 @@ const showAreaBounds = (bounds: Bounds | null) => {
 }
 
 watch(
-  () => props.areaBounds,
-  (value) => {
+  [() => props.areaBounds, () => props.showAreaBoundary],
+  ([value, showBoundary], [previousBounds]) => {
     const bounds = readBounds(value)
-    showAreaBounds(bounds)
+    showAreaBounds(showBoundary === false ? null : bounds)
 
-    if (bounds) fitMapBounds(bounds)
+    if (bounds && value !== previousBounds) fitMapBounds(bounds)
   },
 )
 
@@ -244,7 +245,7 @@ onMounted(() => {
   map.once('style.load', () => {
     styleReady = true
     showGeneration()
-    showAreaBounds(readBounds(props.areaBounds))
+    showAreaBounds(props.showAreaBoundary === false ? null : readBounds(props.areaBounds))
   })
 })
 

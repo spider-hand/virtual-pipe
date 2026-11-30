@@ -19,6 +19,8 @@ const sidebarOpen = ref(true)
 
 const areaBounds = shallowRef<number[] | null>(null)
 
+const showAreaBoundary = ref(true)
+
 const generationResult = shallowRef<GenerationMapResult | null>(null)
 
 const entityLayers = ref<EntityMapLayer[]>([])
@@ -53,8 +55,9 @@ const getFitPadding = (width: number, height: number) => {
       : 48
 }
 
-const selectArea = (area: District | Prefecture | null) => {
+const selectArea = (area: District | Prefecture | null, showBoundary = true) => {
   areaBounds.value = area ? [...area.bounds] : null
+  showAreaBoundary.value = showBoundary
 }
 </script>
 
@@ -62,6 +65,7 @@ const selectArea = (area: District | Prefecture | null) => {
   <div class="map-layout">
     <Map
       :area-bounds="areaBounds"
+      :show-area-boundary="showAreaBoundary"
       :get-fit-padding="getFitPadding"
       :generation-result="generationResult"
       :entity-layers="entityLayers"
