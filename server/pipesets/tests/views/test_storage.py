@@ -71,6 +71,7 @@ def post_records(client, *records):
 def test_all_uploaded_files_queue_analysis_after_the_state_is_committed(
     client, template, storage, publish
 ):
+    # Observe the committed template state when analysis is published.
     def verify_committed(*, args, retry):
         assert not connection.in_atomic_block
         assert args == [str(template.id)]
@@ -78,8 +79,11 @@ def test_all_uploaded_files_queue_analysis_after_the_state_is_committed(
         assert Template.objects.get(pk=template.id).status == "queued"
 
     publish.side_effect = verify_committed
+
+    # Send the storage upload notification.
     response = post_records(client, event_record(template.id))
 
+    # Verify: The notification is accepted and analysis is queued once after the state is committed.
     assert response.status_code == 204
     publish.assert_called_once()
     storage.get_paginator.return_value.paginate.assert_called_once_with(
@@ -87,41 +91,75 @@ def test_all_uploaded_files_queue_analysis_after_the_state_is_committed(
     )
 
 
-@pytest.mark.parametrize("count", [0, 1, 3])
+@pytest.mark.parametrize(
+    "count",
+    [
+        pytest.param(0, id="no-uploads-do-not-queue"),
+        pytest.param(1, id="incomplete-uploads-do-not-queue"),
+        pytest.param(3, id="excess-uploads-do-not-queue"),
+    ],
+)
 def test_upload_count_must_match_the_expected_count(
     client, template, storage, publish, count
 ):
+    # Return a storage listing whose file count differs from the expected two uploads.
     storage.get_paginator.return_value.paginate.return_value = [
         {"Contents": [{"Key": f"{template.id}/{i}.csv"} for i in range(count)]}
     ]
 
-    assert post_records(client, event_record(template.id)).status_code == 204
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify: The notification is accepted but the template remains uploading and no job is queued.
+    assert response.status_code == 204
     template.refresh_from_db()
     assert template.status == "uploading"
     publish.assert_not_called()
 
 
-@pytest.mark.parametrize("filename", ["管路.csv", "sample file.csv", "a+b.csv"])
+@pytest.mark.parametrize(
+    "filename",
+    [
+        pytest.param("管路.csv", id="encoded-japanese-name-is-decoded"),
+        pytest.param("sample file.csv", id="encoded-space-is-decoded"),
+        pytest.param("a+b.csv", id="literal-plus-is-preserved"),
+    ],
+)
 def test_encoded_filenames_identify_the_template(
     client, template, storage, publish, filename
 ):
-    assert post_records(client, event_record(template.id, filename)).status_code == 204
+    # Notify the completed-upload template using the selected encoded filename.
+    response = post_records(client, event_record(template.id, filename))
+
+    # Verify: The encoded filename resolves to the template and queues its analysis job.
+    assert response.status_code == 204
     publish.assert_called_once_with(args=[str(template.id)], retry=False)
 
 
 def test_repeated_and_out_of_order_notifications_queue_only_once(
     client, template, storage, publish
 ):
+    # Prepare duplicate notifications in a different order from the uploaded files.
     records = [
         event_record(template.id, name) for name in ["b.parquet", "a.csv", "b.parquet"]
     ]
 
-    assert post_records(client, *records).status_code == 204
-    assert post_records(client, *reversed(records)).status_code == 204
+    # Send the storage upload notification.
+    response = post_records(client, *records)
+
+    # Verify: The notifications are accepted and exactly one analysis job is queued.
+    assert response.status_code == 204
+
+    # Send the storage upload notification.
+    response = post_records(client, *reversed(records))
+
+    # Verify that replayed notifications succeed without queuing another job.
+    assert response.status_code == 204
     publish.assert_called_once_with(args=[str(template.id)], retry=False)
 
 
 def test_simultaneous_notifications_queue_only_once(client, template, storage, publish):
+    # Synchronize two authenticated notification requests on separate database connections.
     barrier = Barrier(2)
 
     def notify():
@@ -135,15 +173,19 @@ def test_simultaneous_notifications_queue_only_once(client, template, storage, p
         finally:
             connections.close_all()
 
+    # Send two upload notifications at the same time.
     with ThreadPoolExecutor(max_workers=2) as executor:
-        assert list(executor.map(lambda _: notify(), range(2))) == [204, 204]
+        statuses = list(executor.map(lambda _: notify(), range(2)))
 
+    # Verify: Both requests succeed and only one analysis job is queued.
+    assert statuses == [204, 204]
     publish.assert_called_once_with(args=[str(template.id)], retry=False)
 
 
 def test_uploaded_files_are_counted_across_pages_without_folder_markers(
     client, template, publish
 ):
+    # Return two pages of uploaded files including a folder marker.
     s3 = storage_client()
     prefix = f"{template.id}/"
     with Stubber(s3) as stubber:
@@ -169,78 +211,101 @@ def test_uploaded_files_are_counted_across_pages_without_folder_markers(
             },
         )
         with patch("pipesets.views.storage.storage_client", return_value=s3):
-            assert post_records(client, event_record(template.id)).status_code == 204
+            # Send the storage upload notification.
+            response = post_records(client, event_record(template.id))
+
+            # Verify: All listing pages are consumed and the completed upload queues analysis once.
+            assert response.status_code == 204
 
         stubber.assert_no_pending_responses()
 
     publish.assert_called_once()
 
 
-@pytest.mark.parametrize("authorization", [None, "Bearer wrong", "Basic test-token"])
+@pytest.mark.parametrize(
+    "authorization",
+    [
+        pytest.param(None, id="missing-token-is-rejected"),
+        pytest.param("Bearer wrong", id="wrong-token-is-rejected"),
+        pytest.param("Basic test-token", id="wrong-auth-scheme-is-rejected"),
+    ],
+)
 def test_invalid_webhook_credentials_are_rejected(
     client, template, publish, authorization
 ):
+    # Replace the webhook credentials with the selected invalid authorization.
     client.credentials(
         **({"HTTP_AUTHORIZATION": authorization} if authorization else {})
     )
 
-    assert post_records(client, event_record(template.id)).status_code == 401
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify: The webhook returns 401 and queues no job.
+    assert response.status_code == 401
     publish.assert_not_called()
 
 
 def test_webhooks_are_rejected_when_the_shared_token_is_not_configured(
     client, settings, template, publish
 ):
+    # Remove the shared webhook token from server settings.
     settings.STORAGE_WEBHOOK_TOKEN = ""
 
-    assert post_records(client, event_record(template.id)).status_code == 401
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify: The webhook returns 401 and queues no job.
+    assert response.status_code == 401
     publish.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "payload",
     [
-        {"Records": []},
-        {"Records": "invalid"},
-        {"Records": [{}]},
-        {
-            "Records": [
-                {
-                    "eventName": "s3:ObjectCreated:Put",
-                    "s3": {
-                        "bucket": {"name": "template-samples"},
-                        "object": {"key": 123},
-                    },
-                }
-            ]
-        },
+        pytest.param({}, id="missing-records-is-rejected"),
+        pytest.param({"Records": []}, id="empty-records-is-rejected"),
+        pytest.param({"Records": "invalid"}, id="nonarray-records-is-rejected"),
+        pytest.param({"Records": [{}]}, id="missing-event-fields-is-rejected"),
+        pytest.param(
+            {
+                "Records": [
+                    {
+                        "eventName": "s3:ObjectCreated:Put",
+                        "s3": {
+                            "bucket": {"name": "template-samples"},
+                            "object": {"key": 123},
+                        },
+                    }
+                ]
+            },
+            id="nonstring-object-key-is-rejected",
+        ),
     ],
 )
 def test_malformed_event_payloads_are_rejected(client, publish, payload):
-    assert (
-        client.post("/api/storage/events/", payload, format="json").status_code == 400
-    )
-    publish.assert_not_called()
+    # Submit the malformed storage event payload.
+    response = client.post("/api/storage/events/", payload, format="json")
 
-
-def test_event_payload_requires_records(client, publish):
-    assert client.post("/api/storage/events/", {}, format="json").status_code == 400
+    # Verify: The webhook returns 400 and queues no job.
+    assert response.status_code == 400
     publish.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "kind",
     [
-        "deleted",
-        "other-bucket",
-        "unknown-template",
-        "invalid-prefix",
-        "folder",
-        "nested-key",
-        "no-prefix",
+        pytest.param("deleted", id="deletion-does-not-trigger-analysis"),
+        pytest.param("other-bucket", id="other-bucket-is-ignored"),
+        pytest.param("unknown-template", id="missing-template-is-ignored"),
+        pytest.param("invalid-prefix", id="malformed-template-id-is-ignored"),
+        pytest.param("folder", id="folder-marker-is-ignored"),
+        pytest.param("nested-key", id="nested-object-is-ignored"),
+        pytest.param("no-prefix", id="unprefixed-object-is-ignored"),
     ],
 )
 def test_unrelated_events_are_ignored(client, template, storage, publish, kind):
+    # Change an upload notification so it no longer identifies a relevant sample upload.
     record = event_record(template.id)
     if kind == "deleted":
         record["eventName"] = "s3:ObjectRemoved:Delete"
@@ -257,19 +322,34 @@ def test_unrelated_events_are_ignored(client, template, storage, publish, kind):
     else:
         record["s3"]["object"]["key"] = "a.csv"
 
-    assert post_records(client, record).status_code == 204
+    # Send the storage upload notification.
+    response = post_records(client, record)
+
+    # Verify: The webhook accepts the irrelevant event without listing storage or queuing analysis.
+    assert response.status_code == 204
     storage.get_paginator.assert_not_called()
     publish.assert_not_called()
 
 
-@pytest.mark.parametrize("status", ["queued", "failed"])
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param("queued", id="queued-template-is-not-requeued"),
+        pytest.param("failed", id="failed-template-is-not-requeued"),
+    ],
+)
 def test_processed_templates_do_not_queue_again(
     client, template, storage, publish, status
 ):
+    # Move the template out of its uploading state.
     template.status = status
     template.save()
 
-    assert post_records(client, event_record(template.id)).status_code == 204
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify: The webhook accepts the notification without listing storage or queuing another job.
+    assert response.status_code == 204
     storage.get_paginator.assert_not_called()
     publish.assert_not_called()
 
@@ -277,16 +357,27 @@ def test_processed_templates_do_not_queue_again(
 @pytest.mark.parametrize(
     "error",
     [
-        EndpointConnectionError(endpoint_url="http://rustfs:9000"),
-        ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2"),
+        pytest.param(
+            EndpointConnectionError(endpoint_url="http://rustfs:9000"),
+            id="unreachable-storage-keeps-uploading",
+        ),
+        pytest.param(
+            ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2"),
+            id="denied-storage-access-keeps-uploading",
+        ),
     ],
 )
 def test_storage_failure_preserves_uploading_state(
     client, template, storage, publish, error
 ):
+    # Make the storage listing raise the selected connection or access error.
     storage.get_paginator.return_value.paginate.side_effect = error
 
-    assert post_records(client, event_record(template.id)).status_code == 503
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify: The webhook returns 503 while the template remains uploading and no job is queued.
+    assert response.status_code == 503
     template.refresh_from_db()
     assert template.status == "uploading"
     publish.assert_not_called()
@@ -295,28 +386,38 @@ def test_storage_failure_preserves_uploading_state(
 def test_queue_failure_is_saved_and_repeated_notifications_do_not_retry(
     client, template, storage, publish
 ):
+    # Make publishing the analysis job fail.
     publish.side_effect = OperationalError("unavailable")
 
-    assert post_records(client, event_record(template.id)).status_code == 503
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify: The queue failure is saved on the template without publishing a second job.
+    assert response.status_code == 503
     template.refresh_from_db()
     assert template.status == "failed"
     assert template.failure_reason == "The analysis queue is unavailable."
-    assert post_records(client, event_record(template.id)).status_code == 204
+
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id))
+
+    # Verify that replaying the event does not retry publication.
+    assert response.status_code == 204
     publish.assert_called_once()
 
 
 def test_multiple_templates_are_processed_independently(
     client, template, storage, publish
 ):
+    # Prepare two templates and fail publication only for the first.
     other = Template.objects.create(name="Other", file_count=2)
     publish.side_effect = [OperationalError("unavailable"), None]
 
-    assert (
-        post_records(
-            client, event_record(template.id), event_record(other.id)
-        ).status_code
-        == 503
-    )
+    # Send the storage upload notification.
+    response = post_records(client, event_record(template.id), event_record(other.id))
+
+    # Verify: The batch reports failure while one template fails and the other is queued.
+    assert response.status_code == 503
     assert sorted(Template.objects.values_list("status", flat=True)) == [
         "failed",
         "queued",

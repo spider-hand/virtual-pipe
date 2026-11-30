@@ -5,8 +5,15 @@ from botocore.exceptions import ClientError
 from django.core.management import call_command
 
 
-@pytest.mark.parametrize("bucket_exists", [True, False])
+@pytest.mark.parametrize(
+    "bucket_exists",
+    [
+        pytest.param(True, id="existing-bucket-is-reused"),
+        pytest.param(False, id="missing-bucket-is-created"),
+    ],
+)
 def test_storage_initialization_keeps_one_upload_rule_on_repeated_runs(bucket_exists):
+    # Prepare the selected bucket state and preserve an unrelated notification rule.
     client = Mock()
     if not bucket_exists:
         client.head_bucket.side_effect = [
@@ -31,9 +38,13 @@ def test_storage_initialization_keeps_one_upload_rule_on_repeated_runs(bucket_ex
     with patch(
         "pipesets.management.commands.init_storage.storage_client", return_value=client
     ):
-        call_command("init_storage")
+        # Initialize the storage bucket and upload notifications.
         call_command("init_storage")
 
+        # Run storage initialization again to check repeatability.
+        call_command("init_storage")
+
+    # Verify: Repeated initialization preserves the unrelated rule and keeps exactly one upload rule.
     assert configuration["QueueConfigurations"] == [
         other_rule,
         {

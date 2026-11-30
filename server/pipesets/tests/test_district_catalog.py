@@ -8,6 +8,7 @@ from pipesets import district_catalog as catalog_builder
 def test_catalog_dissolves_districts_and_preserves_islands_and_prefecture_borders(
     tmp_path, monkeypatch
 ):
+    # Create municipal boundaries, a detached island, and partial English name mappings.
     source = tmp_path / "boundaries.geojson"
     catalog = tmp_path / "areas.duckdb"
     monkeypatch.setattr(catalog_builder, "DATA_DIR", tmp_path)
@@ -54,10 +55,13 @@ def test_catalog_dissolves_districts_and_preserves_islands_and_prefecture_border
         encoding="utf-8",
     )
 
+    # Build the district and prefecture catalog.
     catalog_builder.prepare_catalog()
 
     with duckdb.connect(str(catalog), read_only=True) as connection:
         connection.execute("LOAD spatial")
+
+        # Verify: District names and dissolved prefecture boundaries preserve islands, area, and valid geometry.
         assert connection.execute(
             "SELECT code, label_en FROM districts ORDER BY code"
         ).fetchall() == [

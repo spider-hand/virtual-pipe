@@ -10,10 +10,17 @@ from pipesets.models.template_contract import (
 from pipesets.template_analysis import PROMPT, AnalysisError, infer_template
 
 
-@pytest.mark.parametrize("nullable", [False, True])
+@pytest.mark.parametrize(
+    "nullable",
+    [
+        pytest.param(False, id="required-column-is-preserved"),
+        pytest.param(True, id="nullable-column-is-preserved"),
+    ],
+)
 def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     template_samples, inference_result, settings, nullable
 ):
+    # Provide an analysis response with the selected column nullability and trusted sample metadata.
     settings.OPENAI_API_KEY = "test-key"
     settings.OPENAI_MODEL = "gpt-6.1-sol"
     inference_result["files"][0]["columns"][-1]["nullable"] = nullable
@@ -27,9 +34,13 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     with patch("pipesets.template_analysis.OpenAI") as factory:
         client = factory.return_value.__enter__.return_value
         client.responses.parse.return_value = response
+
+        # Analyze the supplied source samples.
         definition, metadata = infer_template(template_samples)
 
     args = client.responses.parse.call_args.kwargs
+
+    # Verify: The definition retains source metadata and inferred nullability, and records the model response.
     assert args["store"] is False
     assert args["model"] == "gpt-6.1-sol"
     assert args["instructions"] == PROMPT
@@ -48,20 +59,32 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     factory.assert_called_once_with(api_key="test-key", timeout=60, max_retries=2)
 
 
-@pytest.mark.parametrize("status", ["incomplete", "completed"])
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param("incomplete", id="incomplete-response-is-rejected"),
+        pytest.param("completed", id="refused-response-is-rejected"),
+    ],
+)
 def test_analysis_rejects_incomplete_or_refused_output(
     status, template_samples, settings
 ):
+    # Configure the worker credentials and an API response without parsed output.
     settings.OPENAI_API_KEY = "test-key"
     with patch("pipesets.template_analysis.OpenAI") as factory:
         factory.return_value.__enter__.return_value.responses.parse.return_value = (
             SimpleNamespace(status=status, output_parsed=None)
         )
+
+        # Verify: Analysis raises AnalysisError instead of accepting a response without parsed output.
         with pytest.raises(AnalysisError):
             infer_template(template_samples)
 
 
 def test_analysis_requires_worker_credentials(template_samples, settings):
+    # Remove the worker API credentials.
     settings.OPENAI_API_KEY = ""
+
+    # Verify: Analysis raises AnalysisError identifying the missing worker credentials.
     with pytest.raises(AnalysisError, match="OPENAI_API_KEY"):
         infer_template(template_samples)

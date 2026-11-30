@@ -12,11 +12,21 @@ from pipesets.tests.template_helpers import column
 
 
 @pytest.mark.parametrize(
-    "change", ["filename", "column", "fk", "cycle", "type", "range", "timestamp"]
+    "change",
+    [
+        pytest.param("filename", id="filename-must-match-source"),
+        pytest.param("column", id="column-order-must-match-source"),
+        pytest.param("fk", id="foreign-key-target-must-exist"),
+        pytest.param("cycle", id="dependency-cycle-is-rejected"),
+        pytest.param("type", id="rule-must-match-value-type"),
+        pytest.param("range", id="reversed-integer-range-is-rejected"),
+        pytest.param("timestamp", id="reversed-timestamp-range-is-rejected"),
+    ],
 )
 def test_inconsistent_template_settings_are_rejected(
     change, template_samples, inference_result
 ):
+    # Change one inferred setting so it conflicts with the source or generation constraints.
     changed = deepcopy(inference_result)
     first, second = changed["files"]
     if change == "filename":
@@ -41,33 +51,46 @@ def test_inconsistent_template_settings_are_rejected(
     else:
         first["columns"][2]["rule"]["max"] = "2025-12-31T00:00:00+09:00"
 
+    # Verify: Validation raises ValueError for inconsistent inferred settings.
     with pytest.raises(ValueError):
         validate_inference(Inference.model_validate(changed), template_samples)
 
 
 @pytest.mark.parametrize(
     "setting,value",
-    [("value_type", "unknown"), ("rule", None)],
+    [
+        pytest.param("value_type", "unknown", id="unknown-type-reports-column"),
+        pytest.param("rule", None, id="missing-rule-reports-column"),
+    ],
 )
 def test_unresolved_column_settings_are_rejected_with_their_location(
     template_samples, inference_result, setting, value
 ):
+    # Leave the selected column setting unresolved.
     inference_result["files"][1]["columns"][0][setting] = value
 
+    # Verify: Validation rejects the unresolved setting and identifies its file, column, and setting.
     with pytest.raises(ContractError) as error:
         validate_inference(Inference.model_validate(inference_result), template_samples)
 
+    # Verify that the error identifies the affected file, column, or setting.
     assert "equipment.parquet: asset_id" in str(error.value)
     assert setting in str(error.value)
 
 
 @pytest.mark.parametrize(
     "setting,value",
-    [("type", None), ("encoding", None), ("crs", ""), ("crs", "  ")],
+    [
+        pytest.param("type", None, id="missing-geometry-type-reports-column"),
+        pytest.param("encoding", None, id="missing-encoding-reports-column"),
+        pytest.param("crs", "", id="empty-crs-reports-column"),
+        pytest.param("crs", "  ", id="whitespace-crs-reports-column"),
+    ],
 )
 def test_unresolved_geometry_settings_are_rejected_with_their_location(
     template_samples, inference_result, setting, value
 ):
+    # Leave the selected geometry setting unresolved.
     target = inference_result["files"][0]["columns"][-2]
     target["value_type"] = "geometry"
     target["rule"] = {
@@ -78,17 +101,26 @@ def test_unresolved_geometry_settings_are_rejected_with_their_location(
     }
     target["rule"][setting] = value
 
+    # Verify: Validation rejects the unresolved geometry setting and identifies its location.
     with pytest.raises(ContractError) as error:
         validate_inference(Inference.model_validate(inference_result), template_samples)
 
+    # Verify that the error identifies the affected file, column, or setting.
     assert "assets.csv: shape" in str(error.value)
     assert f"rule.{setting}" in str(error.value)
 
 
-@pytest.mark.parametrize("value_type", ["string", "geometry"])
+@pytest.mark.parametrize(
+    "value_type",
+    [
+        pytest.param("string", id="scalar-type-rejects-geometry-rule"),
+        pytest.param("geometry", id="geometry-type-rejects-scalar-rule"),
+    ],
+)
 def test_geometry_types_and_rules_must_match(
     template_samples, inference_result, value_type
 ):
+    # Pair the selected column type with a rule for the other type.
     target = inference_result["files"][0]["columns"][-2]
     target["value_type"] = value_type
     if value_type == "string":
@@ -101,27 +133,31 @@ def test_geometry_types_and_rules_must_match(
     else:
         target["rule"] = {"kind": "choices", "values": ["a", "b"]}
 
+    # Verify: Validation rejects the mismatch between the column type and its generation rule.
     with pytest.raises(ContractError):
         validate_inference(Inference.model_validate(inference_result), template_samples)
 
 
-@pytest.mark.parametrize("nullable", [False, True])
-def test_resolved_nullability_is_accepted(template_samples, inference_result, nullable):
-    inference_result["files"][0]["columns"][-1]["nullable"] = nullable
-
-    validate_inference(Inference.model_validate(inference_result), template_samples)
-
-
 def test_unexpected_output_fields_are_rejected(inference_result):
+    # Add an undeclared field to the analysis response.
     inference_result["extra"] = "unexpected"
+
+    # Verify: Response validation rejects undeclared output fields.
     with pytest.raises(ValidationError):
         Inference.model_validate(inference_result)
 
 
-@pytest.mark.parametrize("setting", ["nullable", "crs"])
+@pytest.mark.parametrize(
+    "setting",
+    [
+        pytest.param("nullable", id="null-nullability-is-rejected"),
+        pytest.param("crs", id="null-crs-is-rejected"),
+    ],
+)
 def test_analysis_response_requires_nullability_and_geometry_crs(
     inference_result, setting
 ):
+    # Set the selected required analysis setting to null.
     target = inference_result["files"][0]["columns"][-1]
     if setting == "nullable":
         target["nullable"] = None
@@ -134,16 +170,25 @@ def test_analysis_response_requires_nullability_and_geometry_crs(
             "crs": None,
         }
 
+    # Verify: Response validation rejects the null setting and identifies the affected field.
     with pytest.raises(ValidationError) as error:
         Inference.model_validate(inference_result)
 
+    # Verify that the error identifies the affected file, column, or setting.
     assert any(detail["loc"][-1] == setting for detail in error.value.errors())
 
 
-@pytest.mark.parametrize("has_geometry", [False, True])
+@pytest.mark.parametrize(
+    "has_geometry",
+    [
+        pytest.param(False, id="foreign-key-chain-without-geometry-is-accepted"),
+        pytest.param(True, id="foreign-key-chain-with-geometry-is-accepted"),
+    ],
+)
 def test_foreign_key_columns_in_separate_files_are_accepted(
     template_samples, inference_result, has_geometry
 ):
+    # Create a foreign key chain across files with the selected geometry presence.
     if has_geometry:
         inference_result["files"][1]["columns"].append(
             deepcopy(inference_result["files"][0]["columns"][-2])
@@ -171,12 +216,14 @@ def test_foreign_key_columns_in_separate_files_are_accepted(
         {"filename": "details.csv", "column_names": ["equipment_id"]}
     )
 
+    # Validate the settings and verify that they are accepted without an exception.
     validate_inference(Inference.model_validate(inference_result), template_samples)
 
 
 def test_geometry_columns_in_separate_files_are_accepted(
     template_samples, inference_result
 ):
+    # Give each source file its own geometry column.
     for file in inference_result["files"]:
         target = next(
             (c for c in file["columns"] if c["value_type"] == "geometry"),
@@ -190,19 +237,29 @@ def test_geometry_columns_in_separate_files_are_accepted(
             "crs": "EPSG:4326",
         }
 
+    # Validate the settings and verify that they are accepted without an exception.
     validate_inference(Inference.model_validate(inference_result), template_samples)
 
 
 @pytest.mark.parametrize(
     "value_type,rule",
     [
-        ("integer", {"kind": "integer_range", "min": "-5", "max": "10"}),
-        (
+        pytest.param(
+            "integer",
+            {"kind": "integer_range", "min": "-5", "max": "10"},
+            id="integer-range-is-supported",
+        ),
+        pytest.param(
             "decimal",
             {"kind": "decimal_range", "min": "-1.00", "max": "2.50", "scale": 2},
+            id="decimal-range-is-supported",
         ),
-        ("date", {"kind": "date_range", "min": "2024-02-29", "max": "2026-01-01"}),
-        (
+        pytest.param(
+            "date",
+            {"kind": "date_range", "min": "2024-02-29", "max": "2026-01-01"},
+            id="leap-day-range-is-supported",
+        ),
+        pytest.param(
             "timestamp",
             {
                 "kind": "timestamp_range",
@@ -210,8 +267,9 @@ def test_geometry_columns_in_separate_files_are_accepted(
                 "max": "2026-01-02T00:00:00",
                 "timezone": None,
             },
+            id="naive-timestamp-range-is-supported",
         ),
-        (
+        pytest.param(
             "timestamp",
             {
                 "kind": "timestamp_range",
@@ -219,33 +277,53 @@ def test_geometry_columns_in_separate_files_are_accepted(
                 "max": "2026-01-02T00:00:00Z",
                 "timezone": "UTC",
             },
+            id="utc-timestamp-range-is-supported",
         ),
-        ("string", {"kind": "choices", "values": ["001", "002"]}),
-        ("boolean", {"kind": "boolean"}),
-        ("string", {"kind": "uuid"}),
-        ("string", {"kind": "sequence"}),
-        ("integer", {"kind": "sequence"}),
+        pytest.param(
+            "string",
+            {"kind": "choices", "values": ["001", "002"]},
+            id="string-choices-are-supported",
+        ),
+        pytest.param("boolean", {"kind": "boolean"}, id="boolean-rule-is-supported"),
+        pytest.param("string", {"kind": "uuid"}, id="uuid-rule-is-supported"),
+        pytest.param("string", {"kind": "sequence"}, id="string-sequence-is-supported"),
+        pytest.param(
+            "integer", {"kind": "sequence"}, id="integer-sequence-is-supported"
+        ),
     ],
 )
 def test_supported_generation_rules_are_accepted(
     value_type, rule, template_samples, inference_result
 ):
+    # Apply the selected supported rule to a source column.
     inference_result["files"][0]["columns"][1] = column("note", value_type, rule)
+
+    # Validate the analysis response structure.
     inference = Inference.model_validate(inference_result)
 
+    # Validate the settings and verify that they are accepted without an exception.
     validate_inference(inference, template_samples)
 
 
 @pytest.mark.parametrize(
     "value_type,rule",
     [
-        ("integer", {"kind": "integer_range", "min": "1", "max": "1"}),
-        (
+        pytest.param(
+            "integer",
+            {"kind": "integer_range", "min": "1", "max": "1"},
+            id="equal-integer-bounds-are-accepted",
+        ),
+        pytest.param(
             "decimal",
             {"kind": "decimal_range", "min": "1.00", "max": "1.00", "scale": 2},
+            id="equal-decimal-bounds-are-accepted",
         ),
-        ("date", {"kind": "date_range", "min": "2026-01-01", "max": "2026-01-01"}),
-        (
+        pytest.param(
+            "date",
+            {"kind": "date_range", "min": "2026-01-01", "max": "2026-01-01"},
+            id="equal-date-bounds-are-accepted",
+        ),
+        pytest.param(
             "timestamp",
             {
                 "kind": "timestamp_range",
@@ -253,30 +331,50 @@ def test_supported_generation_rules_are_accepted(
                 "max": "2026-01-01T00:00:00",
                 "timezone": None,
             },
+            id="equal-timestamp-bounds-are-accepted",
         ),
     ],
 )
 def test_equal_range_bounds_are_accepted(
     value_type, rule, template_samples, inference_result
 ):
+    # Apply a range whose minimum and maximum are equal.
     inference_result["files"][0]["columns"][1] = column("note", value_type, rule)
+
+    # Validate the analysis response structure.
     inference = Inference.model_validate(inference_result)
 
+    # Validate the settings and verify that they are accepted without an exception.
     validate_inference(inference, template_samples)
 
 
 @pytest.mark.parametrize(
     "value_type,rule",
     [
-        ("integer", {"kind": "integer_range", "min": "1.5", "max": "2"}),
-        ("decimal", {"kind": "decimal_range", "min": "NaN", "max": "2", "scale": 0}),
-        (
+        pytest.param(
+            "integer",
+            {"kind": "integer_range", "min": "1.5", "max": "2"},
+            id="fractional-integer-bound-is-rejected",
+        ),
+        pytest.param(
+            "decimal",
+            {"kind": "decimal_range", "min": "NaN", "max": "2", "scale": 0},
+            id="nonfinite-decimal-bound-is-rejected",
+        ),
+        pytest.param(
             "decimal",
             {"kind": "decimal_range", "min": "1.001", "max": "2.00", "scale": 2},
+            id="excess-decimal-scale-is-rejected",
         ),
-        ("date", {"kind": "date_range", "min": "2026-02-30", "max": "2026-03-01"}),
-        ("string", {"kind": "choices", "values": []}),
-        (
+        pytest.param(
+            "date",
+            {"kind": "date_range", "min": "2026-02-30", "max": "2026-03-01"},
+            id="impossible-date-is-rejected",
+        ),
+        pytest.param(
+            "string", {"kind": "choices", "values": []}, id="empty-choices-are-rejected"
+        ),
+        pytest.param(
             "timestamp",
             {
                 "kind": "timestamp_range",
@@ -284,8 +382,9 @@ def test_equal_range_bounds_are_accepted(
                 "max": "2026-01-02T00:00:00.002",
                 "timezone": None,
             },
+            id="malformed-timestamp-is-rejected",
         ),
-        (
+        pytest.param(
             "timestamp",
             {
                 "kind": "timestamp_range",
@@ -293,14 +392,19 @@ def test_equal_range_bounds_are_accepted(
                 "max": "2026-01-02T00:00:00+09:00",
                 "timezone": "UTC",
             },
+            id="mismatched-timezone-is-rejected",
         ),
     ],
 )
 def test_invalid_generation_settings_are_rejected(
     value_type, rule, template_samples, inference_result
 ):
+    # Apply the selected invalid generation rule to a source column.
     inference_result["files"][0]["columns"][1] = column("note", value_type, rule)
+
+    # Validate the analysis response structure.
     inference = Inference.model_validate(inference_result)
 
+    # Verify: Validation rejects the invalid generation rule.
     with pytest.raises((ValueError, ArithmeticError)):
         validate_inference(inference, template_samples)

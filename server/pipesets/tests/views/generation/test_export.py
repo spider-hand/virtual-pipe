@@ -103,6 +103,7 @@ def csv_rows(output, filename):
 def test_export_preserves_related_files_names_columns_values_and_parquet_types(
     generation, monkeypatch
 ):
+    # Save related CSV and Parquet entities with precise values and an unrelated generation, using single-row batches.
     monkeypatch.setattr("pipesets.dataset_export.BATCH_SIZE", 1)
     roads = spatial_file()
     roads["columns"].append(
@@ -186,8 +187,10 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
     )
     entity(other, attributes={"id": "unrelated", "note": "excluded"})
 
+    # Request the generated dataset archive.
     response = export(generation)
 
+    # Verify: The ZIP preserves filenames, column order, related values, and Parquet types without unrelated entities.
     assert response["Content-Type"] == "application/zip"
     assert (
         response["Content-Disposition"]
@@ -219,15 +222,33 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
 @pytest.mark.parametrize(
     "kind,wkt",
     [
-        ("Point", "POINT(139.70 35.60)"),
-        ("LineString", "LINESTRING(139.70 35.60,139.71 35.61)"),
-        ("Polygon", "POLYGON((139.70 35.60,139.71 35.60,139.71 35.61,139.70 35.60))"),
+        pytest.param("Point", "POINT(139.70 35.60)", id="point-geometry-is-restored"),
+        pytest.param(
+            "LineString",
+            "LINESTRING(139.70 35.60,139.71 35.61)",
+            id="line-geometry-is-restored",
+        ),
+        pytest.param(
+            "Polygon",
+            "POLYGON((139.70 35.60,139.71 35.60,139.71 35.61,139.70 35.60))",
+            id="polygon-geometry-is-restored",
+        ),
     ],
 )
-@pytest.mark.parametrize("encoding", ["wkt", "ewkt", "wkb", "hex_wkb", "geojson"])
+@pytest.mark.parametrize(
+    "encoding",
+    [
+        pytest.param("wkt", id="wkt-text-is-restored"),
+        pytest.param("ewkt", id="ewkt-srid-is-restored"),
+        pytest.param("wkb", id="wkb-bytes-are-restored"),
+        pytest.param("hex_wkb", id="hexadecimal-wkb-is-restored"),
+        pytest.param("geojson", id="geojson-object-is-restored"),
+    ],
+)
 def test_export_restores_geometry_representation_and_crs_without_changing_entities(
     generation, kind, wkt, encoding
 ):
+    # Save the selected geometry with its original CRS and requested export encoding.
     file = spatial_file("geometry.parquet", kind, encoding)
     dtype = pa.binary() if encoding == "wkb" else pa.string()
     file["source_schema"] = source_schema(
@@ -237,6 +258,7 @@ def test_export_restores_geometry_representation_and_crs_without_changing_entiti
     original = GEOSGeometry(wkt, srid=4326)
     saved = entity(generation, file["filename"], geometry=original)
 
+    # Request the generated dataset archive.
     with archive(export(generation)) as output:
         value = pq.read_table(
             pa.BufferReader(output.read(file["filename"]))
@@ -251,13 +273,22 @@ def test_export_restores_geometry_representation_and_crs_without_changing_entiti
         restored.srid = 6677
     else:
         restored = GEOSGeometry(value, srid=6677)
+
+    # Verify: Exported geometry matches the requested CRS and the stored geometry remains unchanged.
     assert restored.equals_exact(original.transform(6677, clone=True), 1e-7)
     saved.refresh_from_db()
     assert saved.geometry.equals_exact(original, 1e-12)
 
 
-@pytest.mark.parametrize("format", ["csv", "parquet"])
+@pytest.mark.parametrize(
+    "format",
+    [
+        pytest.param("csv", id="csv-representation-is-preserved"),
+        pytest.param("parquet", id="parquet-representation-is-preserved"),
+    ],
+)
 def test_export_distinguishes_null_and_empty_strings(generation, format):
+    # Save one null and one empty string, with nullable geometry, in the selected format.
     file = spatial_file(f"roads.{format}")
     file["columns"].append(
         column("note", "string", {"kind": "choices", "values": ["x"]}, nullable=True)
@@ -277,7 +308,9 @@ def test_export_distinguishes_null_and_empty_strings(generation, format):
             attributes={"id": key, "note": value},
         )
 
+    # Request the generated dataset archive.
     with archive(export(generation)) as output:
+        # Verify that both export formats distinguish null from empty text.
         if format == "csv":
             assert csv_rows(output, file["filename"])[1:] == [
                 ["1", None, None],
@@ -292,15 +325,24 @@ def test_export_distinguishes_null_and_empty_strings(generation, format):
             ]
 
 
-@pytest.mark.parametrize("format", ["csv", "parquet"])
+@pytest.mark.parametrize(
+    "format",
+    [
+        pytest.param("csv", id="csv-representation-is-preserved"),
+        pytest.param("parquet", id="parquet-representation-is-preserved"),
+    ],
+)
 def test_export_includes_empty_files_with_their_schema(generation, format):
+    # Define an empty spatial file with the selected export format and schema.
     file = spatial_file(f"empty.{format}")
     schema = pa.schema([("id", pa.string()), ("shape", pa.string())])
     if format == "parquet":
         file["source_schema"] = source_schema(schema)
     save_files(generation, [file])
 
+    # Request the generated dataset archive.
     with archive(export(generation)) as output:
+        # Verify that the empty file retains its columns and, for Parquet, its schema.
         if format == "csv":
             assert csv_rows(output, file["filename"]) == [["id", "shape"]]
         else:
@@ -309,52 +351,85 @@ def test_export_includes_empty_files_with_their_schema(generation, format):
             assert table.schema.equals(schema)
 
 
-@pytest.mark.parametrize("status", ["queued", "generating", "failed"])
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param("queued", id="queued-generation-is-not-exportable"),
+        pytest.param("generating", id="running-generation-is-not-exportable"),
+        pytest.param("failed", id="failed-generation-is-not-exportable"),
+    ],
+)
 def test_export_requires_successful_generation(generation, status):
+    # Move the generation into the selected unfinished or failed state.
     generation.status = status
     generation.save()
 
-    assert export(generation).status_code == 409
+    # Request the generated dataset archive.
+    response = export(generation)
+
+    # Verify: The export request returns 409 for an unfinished or failed generation.
+    assert response.status_code == 409
 
 
 def test_export_returns_not_found_for_a_missing_generation():
-    assert APIClient().get(f"/api/generations/{uuid4()}/export/").status_code == 404
+    # Fetch an archive for a generation ID that does not exist.
+    response = APIClient().get(f"/api/generations/{uuid4()}/export/")
+
+    # Verify: The export request returns 404.
+    assert response.status_code == 404
 
 
 @pytest.mark.parametrize(
     "filename",
-    ["../roads.csv", "/roads.csv", "a\\roads.csv", "roads\n.csv", "roads.txt"],
+    [
+        pytest.param("../roads.csv", id="parent-path-is-rejected"),
+        pytest.param("/roads.csv", id="absolute-path-is-rejected"),
+        pytest.param("a\\roads.csv", id="backslash-path-is-rejected"),
+        pytest.param("roads\n.csv", id="newline-in-filename-is-rejected"),
+        pytest.param("roads.txt", id="unsupported-format-is-rejected"),
+    ],
 )
 def test_export_rejects_unsafe_or_unsupported_names(generation, filename):
+    # Save a file definition with the selected unsafe or unsupported filename.
     file = spatial_file(filename)
     save_files(generation, [file])
 
-    assert export(generation).status_code == 422
+    # Request the generated dataset archive.
+    response = export(generation)
+
+    # Verify: The export request returns 422 for the invalid filename.
+    assert response.status_code == 422
 
 
 def test_export_rejects_duplicate_filenames(generation):
+    # Save two file definitions with the same filename.
     save_files(generation, [spatial_file(), spatial_file()])
 
-    assert export(generation).status_code == 422
+    # Request the generated dataset archive.
+    response = export(generation)
+
+    # Verify: The export request returns 422 for duplicate filenames.
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        "missing_attribute",
-        "null_attribute",
-        "raw_wkb",
-        "invalid_crs",
-        "wrong_geometry",
-        "format_mismatch",
-        "unknown_file",
-        "missing_schema",
-        "invalid_definition",
+        pytest.param("missing_attribute", id="missing-attribute-aborts-archive"),
+        pytest.param("null_attribute", id="null-required-attribute-aborts-archive"),
+        pytest.param("raw_wkb", id="raw-wkb-attribute-aborts-archive"),
+        pytest.param("invalid_crs", id="invalid-crs-aborts-archive"),
+        pytest.param("wrong_geometry", id="mismatched-geometry-aborts-archive"),
+        pytest.param("format_mismatch", id="mismatched-format-aborts-archive"),
+        pytest.param("unknown_file", id="unknown-entity-file-aborts-archive"),
+        pytest.param("missing_schema", id="missing-parquet-schema-aborts-archive"),
+        pytest.param("invalid_definition", id="invalid-definition-aborts-archive"),
     ],
 )
 def test_export_reports_invalid_saved_data_without_returning_a_partial_zip(
     generation, change
 ):
+    # Corrupt the selected saved attribute, geometry, or file definition.
     file = spatial_file()
     saved = entity(generation)
     if change == "missing_attribute":
@@ -380,8 +455,10 @@ def test_export_reports_invalid_saved_data_without_returning_a_partial_zip(
     saved.save()
     save_files(generation, [file])
 
+    # Request the generated dataset archive.
     response = export(generation)
 
+    # Verify: The request returns a JSON error identifying invalid data instead of a partial archive.
     assert response.status_code == 422
     assert response["Content-Type"] == "application/json"
     assert response.json()["detail"]
@@ -392,17 +469,28 @@ def test_export_reports_invalid_saved_data_without_returning_a_partial_zip(
 @pytest.mark.parametrize(
     "dtype,value",
     [
-        (pa.int8(), 128),
-        (pa.uint8(), -1),
-        (pa.decimal128(3, 1), "1.23"),
-        (pa.float32(), "1.23456789"),
-        (pa.float64(), "12345678901234567890.12"),
-        (pa.list_(pa.string()), "unsupported"),
+        pytest.param(pa.int8(), 128, id="signed-integer-overflow-is-rejected"),
+        pytest.param(pa.uint8(), -1, id="negative-unsigned-integer-is-rejected"),
+        pytest.param(
+            pa.decimal128(3, 1), "1.23", id="excess-decimal-scale-is-rejected"
+        ),
+        pytest.param(
+            pa.float32(), "1.23456789", id="float32-precision-loss-is-rejected"
+        ),
+        pytest.param(
+            pa.float64(),
+            "12345678901234567890.12",
+            id="float64-precision-loss-is-rejected",
+        ),
+        pytest.param(
+            pa.list_(pa.string()), "unsupported", id="unsupported-list-type-is-rejected"
+        ),
     ],
 )
 def test_export_rejects_unsupported_parquet_values_instead_of_losing_precision(
     generation, dtype, value
 ):
+    # Save a value that cannot be represented faithfully by the requested Parquet type.
     file = spatial_file("roads.parquet")
     value_type = "integer" if pa.types.is_integer(dtype) else "decimal"
     rule = (
@@ -422,18 +510,26 @@ def test_export_rejects_unsupported_parquet_values_instead_of_losing_precision(
     save_files(generation, [file])
     entity(generation, file["filename"], attributes={"id": "1", "amount": value})
 
+    # Request the generated dataset archive.
     response = export(generation)
 
+    # Verify: The request returns 422 identifying the file and column that cannot be exported faithfully.
     assert response.status_code == 422
     assert "roads.parquet" in response.json()["detail"]
     assert "amount" in response.json()["detail"]
 
 
 def test_failed_export_releases_the_temporary_archive(generation):
+    # Save an entity with missing attributes and track the temporary archive.
     entity(generation, attributes={})
     temporary = TemporaryFile()
 
     with patch("pipesets.dataset_export.TemporaryFile", return_value=temporary):
-        assert export(generation).status_code == 422
+        # Request the generated dataset archive.
+        response = export(generation)
 
+        # Verify: The invalid export returns 422 and closes its temporary archive.
+        assert response.status_code == 422
+
+    # Verify that the temporary archive is closed after the export failure.
     assert temporary.closed

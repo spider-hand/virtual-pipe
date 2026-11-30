@@ -33,18 +33,24 @@ def district_catalog(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("query", "codes"),
     [
-        ("府中市", ["34208", "13206"]),
-        ("中区", ["14104", "01234"]),
-        ("横浜", ["01235", "14104"]),
-        ("神奈川県 横浜市", ["14104"]),
-        ("浜市", ["14104"]),
+        pytest.param(
+            "府中市", ["34208", "13206"], id="equal-city-names-use-code-order"
+        ),
+        pytest.param("中区", ["14104", "01234"], id="exact-ward-precedes-prefix"),
+        pytest.param("横浜", ["01235", "14104"], id="city-prefix-matches-are-ranked"),
+        pytest.param(
+            "神奈川県 横浜市", ["14104"], id="prefecture-and-city-narrow-results"
+        ),
+        pytest.param("浜市", ["14104"], id="city-substring-is-found"),
     ],
 )
 def test_search_returns_ranked_districts_with_bounds(
     client, district_catalog, query, codes
 ):
+    # Fetch the district suggestions from the prepared district catalog.
     response = client.get("/api/districts/", {"q": query})
 
+    # Verify: Results follow the expected ranking and include names and map bounds.
     assert response.status_code == 200
     results = response.json()
     assert [district["code"] for district in results] == codes
@@ -60,18 +66,30 @@ def test_search_returns_ranked_districts_with_bounds(
 @pytest.mark.parametrize(
     ("query", "codes"),
     [
-        ("YOKOHAMA", ["01235", "14104"]),
-        ("Ｙｏｋｏｈａｍａ shi, Naka-ku", ["14104"]),
-        ("Naka-ku", ["14104", "01234"]),
-        ("Yokohamashi", ["14104", "01235"]),
-        ("ohamashi", ["01235", "14104"]),
+        pytest.param(
+            "YOKOHAMA", ["01235", "14104"], id="uppercase-query-is-normalized"
+        ),
+        pytest.param(
+            "Ｙｏｋｏｈａｍａ shi, Naka-ku",
+            ["14104"],
+            id="fullwidth-and-punctuation-are-normalized",
+        ),
+        pytest.param("Naka-ku", ["14104", "01234"], id="exact-ward-precedes-prefix"),
+        pytest.param(
+            "Yokohamashi", ["14104", "01235"], id="exact-city-precedes-prefix"
+        ),
+        pytest.param(
+            "ohamashi", ["01235", "14104"], id="substring-matches-use-code-order"
+        ),
     ],
 )
 def test_search_returns_ranked_districts_for_romanized_names(
     client, district_catalog, query, codes
 ):
+    # Fetch the district suggestions from the prepared district catalog.
     response = client.get("/api/districts/", {"q": query})
 
+    # Verify: Normalized romanized names return the expected ranking and English labels.
     assert response.status_code == 200
     results = response.json()
     assert [district["code"] for district in results] == codes
@@ -84,25 +102,39 @@ def test_search_returns_ranked_districts_for_romanized_names(
 def test_search_returns_japanese_names_for_districts_without_romanization(
     client, district_catalog
 ):
+    # Fetch the district suggestions from the prepared district catalog.
     response = client.get("/api/districts/", {"q": "広島県 府中市"})
 
+    # Verify: The matching district retains its Japanese name and has no English label.
     assert response.status_code == 200
     [district] = response.json()
     assert district["label"] == "広島県 府中市"
     assert district["label_en"] is None
 
 
-@pytest.mark.parametrize("query", ["", "   ", "該当なし", "%", ",-"])
+@pytest.mark.parametrize(
+    "query",
+    [
+        pytest.param("", id="empty-query-returns-no-results"),
+        pytest.param("   ", id="whitespace-query-returns-no-results"),
+        pytest.param("該当なし", id="unmatched-query-returns-no-results"),
+        pytest.param("%", id="sql-wildcard-is-literal"),
+        pytest.param(",-", id="punctuation-only-query-returns-no-results"),
+    ],
+)
 def test_search_returns_empty_results_for_blank_or_unmatched_text(
     client, district_catalog, query
 ):
+    # Fetch the district suggestions from the prepared district catalog.
     response = client.get("/api/districts/", {"q": query})
 
+    # Verify: The request succeeds with no suggestions.
     assert response.status_code == 200
     assert response.json() == []
 
 
 def test_search_limits_suggestions_to_ten(client, district_catalog):
+    # Add twelve districts with the same searchable name.
     with duckdb.connect(str(district_catalog)) as connection:
         connection.execute(
             """
@@ -113,8 +145,10 @@ def test_search_limits_suggestions_to_ten(client, district_catalog):
             """
         )
 
+    # Fetch the district suggestions from the prepared district catalog.
     response = client.get("/api/districts/", {"q": "試験町"})
 
+    # Verify: Only the first ten suggestions in code order are returned.
     assert response.status_code == 200
     assert [district["code"] for district in response.json()] == [
         f"{i:05d}" for i in range(10)
@@ -124,9 +158,18 @@ def test_search_limits_suggestions_to_ten(client, district_catalog):
 def test_search_reports_unavailable_when_catalog_is_missing(
     client, monkeypatch, tmp_path
 ):
+    # Point district lookup at a missing catalog.
     monkeypatch.setattr(
         "pipesets.district_catalog.CATALOG", tmp_path / "missing.duckdb"
     )
 
-    assert client.get("/api/districts/", {"q": "府中市"}).status_code == 503
-    assert client.get("/api/health/").status_code == 200
+    # Search districts while the catalog is missing.
+    response = client.get("/api/districts/", {"q": "府中市"})
+
+    # Verify: District search returns 503 while the health endpoint remains available.
+    assert response.status_code == 503
+
+    # Check that the health endpoint still responds without the catalog.
+    response = client.get("/api/health/")
+
+    assert response.status_code == 200

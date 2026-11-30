@@ -89,23 +89,27 @@ def roads(monkeypatch):
             cursor.execute("DROP TABLE IF EXISTS osm.roads")
 
 
-@pytest.fixture
-def template():
-    return Template.objects.create(
-        name="Mains",
-        file_count=1,
-        status=Template.Status.SUCCEEDED,
-        definition={"files": [{"filename": "mains.csv"}]},
-    )
-
-
 @pytest.mark.parametrize(
-    "area", [{"district_id": "13101"}, {"prefecture_id": "13", "district_id": ""}]
+    "area",
+    [
+        pytest.param({"district_id": "13101"}, id="district-boundary-selects-roads"),
+        pytest.param(
+            {"prefecture_id": "13", "district_id": ""},
+            id="prefecture-boundary-selects-roads",
+        ),
+    ],
 )
-@pytest.mark.parametrize("key_type", ["integer", "string"])
+@pytest.mark.parametrize(
+    "key_type",
+    [
+        pytest.param("integer", id="integer-keys-remain-numeric"),
+        pytest.param("string", id="string-keys-remain-text"),
+    ],
+)
 def test_generation_uses_whole_intersecting_roads_and_reports_success(
     generation, roads, client, area, key_type
 ):
+    # Select the generation area and key type, and observe state when roads are loaded.
     generation.template.definition["files"][0]["columns"][0]["value_type"] = key_type
     generation.template.save()
     for field, value in area.items():
@@ -120,9 +124,12 @@ def test_generation_uses_whole_intersecting_roads_and_reports_success(
         return load_roads(current)
 
     with patch.object(generator, "load_roads", side_effect=verify_generating):
+        # Run the dataset generation job.
         generate_dataset.run(str(generation.id))
 
     entities = list(Entity.objects.filter(generation=generation).order_by("id"))
+
+    # Verify: Only intersecting roads are saved with typed keys and whole geometries, and the API reports success.
     assert [entity.attributes for entity in entities] == [
         {"id": index if key_type == "integer" else str(index)} for index in [1, 2]
     ]
@@ -132,7 +139,11 @@ def test_generation_uses_whole_intersecting_roads_and_reports_success(
     assert entities[0].geometry.extent[0] < 139.70
     district, prefecture = roads
     (district if area.get("district_id") else prefecture).assert_called_once()
-    assert client.get(f"/api/generations/{generation.id}/").json() == {
+
+    # Fetch the current generation status.
+    response = client.get(f"/api/generations/{generation.id}/")
+
+    assert response.json() == {
         "id": str(generation.id),
         "status": "succeeded",
     }
@@ -141,6 +152,7 @@ def test_generation_uses_whole_intersecting_roads_and_reports_success(
 def test_related_files_generate_one_row_per_road_with_valid_keys_and_geometries(
     generation, roads, monkeypatch
 ):
+    # Define spatial files and chained foreign keys in reverse dependency order with single-row batches.
     monkeypatch.setattr(generator, "BATCH_SIZE", 1)
     files = [
         spatial_file("lines.csv", "LineString", "string"),
@@ -192,9 +204,11 @@ def test_related_files_generate_one_row_per_road_with_valid_keys_and_geometries(
     generation.template.definition = {"files": list(reversed(files))}
     generation.template.save()
 
+    # Run the dataset generation job.
     generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
 
+    # Verify: Each file has one row per road, consistent foreign keys, and the requested spatial geometry.
     assert generation.status == "succeeded", generation.failure_reason
     grouped = {
         file["filename"]: list(
@@ -240,6 +254,7 @@ def test_related_files_generate_one_row_per_road_with_valid_keys_and_geometries(
 def test_generated_attributes_are_saved_without_nulls_or_geometry_columns(
     generation, roads
 ):
+    # Define nullable text, a precise decimal, a date, and generated Japanese text.
     generation.template.definition["files"][0]["columns"].extend(
         [
             column("label", "string", {"kind": "choices", "values": ["0001"]}, True),
@@ -262,9 +277,11 @@ def test_generated_attributes_are_saved_without_nulls_or_geometry_columns(
     )
     generation.template.save()
 
+    # Run the dataset generation job.
     generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
 
+    # Verify: Saved attributes preserve generated scalar values and omit geometry columns.
     assert generation.status == "succeeded", generation.failure_reason
     for entity in Entity.objects.filter(generation=generation):
         assert entity.attributes == {
@@ -277,35 +294,60 @@ def test_generated_attributes_are_saved_without_nulls_or_geometry_columns(
         assert entity.attributes["note"]
 
 
-@pytest.mark.parametrize("status", ["generating", "succeeded", "failed"])
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param("generating", id="running-job-is-not-restarted"),
+        pytest.param("succeeded", id="successful-job-is-not-restarted"),
+        pytest.param("failed", id="failed-job-is-not-restarted"),
+    ],
+)
 def test_duplicate_jobs_do_not_generate_entities(generation, status):
+    # Move the generation out of its queued state and watch for road loading.
     generation.status = status
     generation.save()
     with patch.object(generator, "load_roads") as load:
+        # Run the dataset generation job.
         generate_dataset.run(str(generation.id))
     load.assert_not_called()
+
+    # Verify: The duplicate job loads no roads and creates no entities.
     assert not Entity.objects.exists()
 
 
 def test_completed_generation_is_not_regenerated(generation, roads):
+    # Generate the prepared roads and capture the saved entities.
     generate_dataset.run(str(generation.id))
     before = list(Entity.objects.values_list("id", "attributes"))
+
+    # Deliver the same generation job again.
     generate_dataset.run(str(generation.id))
+
+    # Verify: A repeated job leaves the existing entity IDs and attributes unchanged.
     assert list(Entity.objects.values_list("id", "attributes")) == before
 
 
 def test_deleted_generation_job_is_ignored():
+    # Run a job for a generation ID that does not exist.
     generate_dataset.run(str(uuid4()))
+
+    # Verify: A job for a missing generation creates no entities.
     assert not Entity.objects.exists()
 
 
 @pytest.mark.parametrize(
     "failure",
-    ["missing_boundary", "unavailable_boundary", "missing_roads", "no_matching_roads"],
+    [
+        pytest.param("missing_boundary", id="missing-boundary-fails"),
+        pytest.param("unavailable_boundary", id="unavailable-catalog-fails"),
+        pytest.param("missing_roads", id="missing-road-table-fails"),
+        pytest.param("no_matching_roads", id="roads-outside-area-fail"),
+    ],
 )
 def test_missing_geographic_data_fails_without_entities(
     generation, roads, failure, client
 ):
+    # Make the selected boundary or road data unavailable for generation.
     if failure == "missing_boundary":
         roads[0].return_value = None
     elif failure == "unavailable_boundary":
@@ -318,14 +360,20 @@ def test_missing_geographic_data_fails_without_entities(
                 else "DELETE FROM osm.roads WHERE osm_id < 3"
             )
 
+    # Run the dataset generation job.
     generate_dataset.run(str(generation.id))
+
+    # Fetch the current generation status.
     status = client.get(f"/api/generations/{generation.id}/").json()
+
+    # Verify: The API reports failure with a reason and no entities are saved.
     assert status["status"] == "failed"
     assert status["failure_reason"]
     assert not Entity.objects.exists()
 
 
 def test_later_file_failure_rolls_back_already_saved_entities(generation, roads):
+    # Append a file with an integer choice that cannot be converted.
     invalid = spatial_file("invalid.csv", "Point")
     invalid["columns"].append(
         column("bad", "integer", {"kind": "choices", "values": ["invalid"]})
@@ -333,23 +381,28 @@ def test_later_file_failure_rolls_back_already_saved_entities(generation, roads)
     generation.template.definition["files"].append(invalid)
     generation.template.save()
 
+    # Run the dataset generation job.
     generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
 
+    # Verify: The failing column is identified and all earlier entity writes are rolled back.
     assert generation.status == "failed"
     assert generation.failure_reason == "Cannot generate a value for invalid.csv: bad."
     assert not Entity.objects.exists()
 
 
 def test_unusable_road_geometry_fails_without_entities(generation, roads):
+    # Replace an intersecting road with a zero-length line.
     with connection.cursor() as cursor:
         cursor.execute(
             "UPDATE osm.roads SET geom = ST_GeomFromText('LINESTRING(139.71 35.61,139.71 35.61)', 4326) WHERE osm_id = 1"
         )
 
+    # Run the dataset generation job.
     generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
 
+    # Verify: Generation fails with a geometry error and saves no entities.
     assert generation.status == "failed"
     assert generation.failure_reason == "The selected roads contain unusable geometry."
     assert not Entity.objects.exists()
@@ -358,11 +411,15 @@ def test_unusable_road_geometry_fails_without_entities(generation, roads):
 def test_unexpected_failure_rolls_back_entities_and_returns_safe_reason(
     generation, roads
 ):
+    # Make entity persistence raise an error containing private details.
     with patch.object(
         Entity.objects, "bulk_create", side_effect=RuntimeError("private detail")
     ):
+        # Run the dataset generation job.
         generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
+
+    # Verify: Generation rolls back entities and reports a safe reason without private error details.
     assert generation.status == "failed"
     assert "worker logs" in generation.failure_reason
     assert "private detail" not in generation.failure_reason
@@ -372,30 +429,28 @@ def test_unexpected_failure_rolls_back_entities_and_returns_safe_reason(
 @pytest.mark.parametrize(
     "definition",
     [
-        None,
-        {},
-        {"files": []},
-        {"files": [spatial_file("x.csv", "Point"), spatial_file("x.csv", "Point")]},
+        pytest.param(None, id="null-definition-is-rejected"),
+        pytest.param({}, id="missing-files-is-rejected"),
+        pytest.param({"files": []}, id="empty-files-are-rejected"),
+        pytest.param(
+            {"files": [{"filename": "mains.csv"}]}, id="incomplete-file-is-rejected"
+        ),
+        pytest.param(
+            {"files": [spatial_file("x.csv", "Point"), spatial_file("x.csv", "Point")]},
+            id="duplicate-filenames-are-rejected",
+        ),
     ],
 )
 def test_invalid_definitions_are_rejected_before_generation(generation, definition):
+    # Save the selected invalid template definition.
     generation.template.definition = definition
     generation.template.save()
-    generate_dataset.run(str(generation.id))
-    generation.refresh_from_db()
-    assert generation.status == "failed"
-    assert generation.failure_reason == "The saved template definition is invalid."
-    assert not Entity.objects.exists()
 
-
-def test_invalid_saved_definition_fails_generation_without_entities(template):
-    generation = Generation.objects.create(
-        name="生成データ", template=template, district_id="13101"
-    )
-
+    # Run the dataset generation job.
     generate_dataset.run(str(generation.id))
     generation.refresh_from_db()
 
+    # Verify: Generation fails with an invalid-definition reason before saving any entities.
     assert generation.status == "failed"
     assert generation.failure_reason == "The saved template definition is invalid."
     assert not Entity.objects.exists()

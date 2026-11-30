@@ -11,6 +11,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def test_list_generations_returns_successful_datasets_with_area_and_spatial_files(
     client, template
 ):
+    # Create successful and unfinished generations with spatial and nonspatial files and partial area metadata.
     template.definition = {
         "files": [
             {"filename": "lines.csv", "columns": [{"rule": {"kind": "geometry"}}]},
@@ -39,8 +40,10 @@ def test_list_generations_returns_successful_datasets_with_area_and_spatial_file
     with patch(
         "pipesets.views.generation.get_generation_areas", return_value={"13": area}
     ) as lookup:
+        # Fetch the available generated datasets.
         response = client.get("/api/generations/")
 
+    # Verify: Only successful datasets are listed newest first with available area metadata and spatial filenames.
     assert response.status_code == 200
     results = response.json()
     assert [result["id"] for result in results] == [str(newer.id), str(older.id)]
@@ -58,6 +61,7 @@ def test_list_generations_returns_successful_datasets_with_area_and_spatial_file
 
 
 def test_list_generations_orders_equal_creation_times_by_id(client, template):
+    # Create successful generations with identical timestamps and distinct IDs.
     from django.utils import timezone
 
     ids = [uuid4(), uuid4()]
@@ -72,25 +76,34 @@ def test_list_generations_orders_equal_creation_times_by_id(client, template):
     Generation.objects.update(created_at=timezone.now())
 
     with patch("pipesets.views.generation.get_generation_areas", return_value={}):
+        # Fetch the available generated datasets.
         response = client.get("/api/generations/")
 
+    # Verify: Generations with equal creation times are ordered by ID.
     assert [result["id"] for result in response.json()] == sorted(str(id) for id in ids)
 
 
 def test_list_generations_returns_an_empty_list_when_no_datasets_succeeded(client):
-    assert client.get("/api/generations/").json() == []
+    # Fetch the available generated datasets.
+    response = client.get("/api/generations/")
+
+    # Verify: The response contains no datasets.
+    assert response.json() == []
 
 
 def test_list_generations_remains_available_when_the_area_catalog_is_unavailable(
     client, template
 ):
+    # Create a successful generation and make area lookup fail.
     Generation.objects.create(
         name="Sample", template=template, district_id="13101", status="succeeded"
     )
 
     with patch("pipesets.views.generation.get_generation_areas", side_effect=OSError):
+        # Fetch the available generated datasets.
         response = client.get("/api/generations/")
 
+    # Verify: The dataset list succeeds with null area metadata.
     assert response.status_code == 200
     assert response.json()[0]["area"] is None
     assert response.json()[0]["district_id"] == "13101"

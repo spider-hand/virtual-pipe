@@ -44,6 +44,8 @@ A local tool that generates synthetic pipe datasets from OpenStreetMap roads. Us
 - Keep fixtures local to their test file, or in the nearest shared `conftest.py` when used by multiple test files.
 - Name test cases after the behavior they verify, such as `test_create_user_raises_conflict_when_email_already_exists`, and avoid vague names.
 - Always use `pytest.mark.parametrize` when multiple meaningful inputs exercise the same behavior.
+- Give each parameter case a short reason using `pytest.param(..., id="...")`. Consolidate duplicate checks while retaining distinct boundaries and behaviors; use a regular test when only one case remains.
+- Comment the setup, action, and observed result, separating blocks with one blank line. Include fixture-only setup in the action comment, and describe expected failures before `pytest.raises`.
 - Always update OpenAPI schema with `drf-spectacular` after updating API and run `pnpm generate:api` at `client/` and update API client.
 
 ## Architecture Decision Records
