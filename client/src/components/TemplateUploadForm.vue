@@ -19,19 +19,13 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const files = shallowRef<File[]>([])
 const filesTouched = ref(false)
 
-const { templateStatus, templateFailureReason, isTemplateBusy, createTemplate } =
+const { templateStatus, templateFailureReason, isTemplateBusy, isTemplateError, createTemplate } =
   useTemplatesQuery()
 
 const nameError = computed(() => getSetNameError(name.value, nameTouched.value))
 
 const filesError = computed(() =>
   filesTouched.value ? getTemplateFilesError(files.value) : undefined,
-)
-
-const isTemplateError = computed(() =>
-  ['submitFailed', 'uploadFailed', 'failed', 'notFound', 'statusUnavailable'].includes(
-    templateStatus.value,
-  ),
 )
 
 const appendFiles = (selected: FileList | null) => {

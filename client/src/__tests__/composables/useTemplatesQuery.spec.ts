@@ -77,6 +77,7 @@ describe('template uploads', () => {
     for (const status of ['queued', 'analyzing', 'succeeded']) {
       await vi.advanceTimersByTimeAsync(10_000)
       expect(query.templateStatus.value).toBe(status)
+      expect(query.isTemplateError.value).toBe(false)
     }
     expect(query.isTemplateBusy.value).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
@@ -90,9 +91,11 @@ describe('template uploads', () => {
     await query.createTemplate({ name: 'Demo', files })
     await vi.advanceTimersByTimeAsync(10_000)
     expect(query.templateStatus.value).toBe('statusUnavailable')
+    expect(query.isTemplateError.value).toBe(true)
     expect(query.isTemplateBusy.value).toBe(true)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(query.templateStatus.value).toBe('queued')
+    expect(query.isTemplateError.value).toBe(false)
   })
 
   it.each([
@@ -103,6 +106,7 @@ describe('template uploads', () => {
     await query.createTemplate({ name: 'Demo', files })
     await vi.advanceTimersByTimeAsync(30_000)
     expect(query.templateStatus.value).toBe(status)
+    expect(query.isTemplateError.value).toBe(true)
     expect(query.isTemplateBusy.value).toBe(false)
     expect(request).toHaveBeenCalledTimes(4)
     expect(query.templateFailureReason.value).toBe(status === 'failed' ? 'Invalid column' : '')
@@ -119,6 +123,7 @@ describe('template uploads', () => {
       if (stage === 'upload') request.mockResolvedValueOnce(new Response(null, { status: 403 }))
       await query.createTemplate({ name: 'Demo', files })
       expect(query.templateStatus.value).toBe(stage === 'create' ? 'submitFailed' : 'uploadFailed')
+      expect(query.isTemplateError.value).toBe(true)
       expect(query.isTemplateBusy.value).toBe(false)
       const count = request.mock.calls.length
       await vi.advanceTimersByTimeAsync(30_000)
@@ -129,6 +134,7 @@ describe('template uploads', () => {
         .mockResolvedValueOnce(new Response())
       await query.createTemplate({ name: 'Demo', files })
       expect(query.templateStatus.value).toBe('uploading')
+      expect(query.isTemplateError.value).toBe(false)
     },
   )
 

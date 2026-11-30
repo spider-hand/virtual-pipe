@@ -50,12 +50,17 @@ export const useRoadDataQuery = () => {
     return error.value ? 'submitFailed' : undefined
   })
 
+  const isRoadDataSetupActive = computed(() => isActive(data.value?.setup))
+
+  const isRoadDataSetupBusy = computed(() => isRoadDataSetupActive.value || submitting.value)
+
   return {
     roadData: data,
     isRoadDataError: isError,
     createRoadDataSetup: submit,
     isRoadDataSetupPending: submitting,
     roadDataSetupError: submitError,
-    isRoadDataSetupActive: computed(() => isActive(data.value?.setup)),
+    isRoadDataSetupActive,
+    isRoadDataSetupBusy,
   }
 }

@@ -12,9 +12,16 @@ const state = vi.hoisted(() => ({
 const templateStatus = ref('idle')
 const templateFailureReason = ref('')
 const isTemplateBusy = ref(false)
+const isTemplateError = ref(false)
 
 vi.mock('@/composables/useTemplatesQuery', () => ({
-  useTemplatesQuery: () => ({ ...state, templateStatus, templateFailureReason, isTemplateBusy }),
+  useTemplatesQuery: () => ({
+    ...state,
+    templateStatus,
+    templateFailureReason,
+    isTemplateBusy,
+    isTemplateError,
+  }),
 }))
 
 const render = () => mount(TemplateUploadForm, { global: { plugins: createTestPlugins() } })
@@ -31,6 +38,7 @@ describe('template upload form', () => {
     templateStatus.value = 'idle'
     templateFailureReason.value = ''
     isTemplateBusy.value = false
+    isTemplateError.value = false
   })
 
   it('should render the default state', () => {
@@ -144,6 +152,7 @@ describe('template upload form', () => {
 
     // Let analysis fail with an error message containing markup.
     templateStatus.value = 'failed'
+    isTemplateError.value = true
     templateFailureReason.value = '<b>Invalid column</b>'
     await flushPromises()
 

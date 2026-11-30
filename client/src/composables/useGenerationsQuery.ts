@@ -71,6 +71,10 @@ export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = f
     return data.value?.status ?? 'queued'
   })
 
+  const isGenerationError = computed(() =>
+    ['submitFailed', 'failed', 'notFound', 'statusUnavailable'].includes(generationStatus.value),
+  )
+
   const isGenerationBusy = computed(
     () =>
       isPending.value ||
@@ -153,6 +157,7 @@ export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = f
     generationFailureReason: computed(() => data.value?.failureReason ?? ''),
     isGenerationPending: isPending,
     isGenerationBusy,
+    isGenerationError,
     createGeneration,
     exportGeneration,
     isGenerationExportPending,

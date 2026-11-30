@@ -18,15 +18,17 @@ const {
   isRoadDataSetupPending,
   roadDataSetupError,
   isRoadDataSetupActive,
+  isRoadDataSetupBusy,
 } = useRoadDataQuery()
 
 const region = ref<RoadDataRegionEnum | ''>('')
 
 const setup = computed(() => roadData.value?.setup)
-const busy = computed(() => isRoadDataSetupActive.value || isRoadDataSetupPending.value)
 
 const selectedIsActive = computed(() => region.value === roadData.value?.activeRegion)
-const canPrepare = computed(() => !!region.value && !busy.value && !selectedIsActive.value)
+const canPrepare = computed(
+  () => !!region.value && !isRoadDataSetupBusy.value && !selectedIsActive.value,
+)
 
 const actionLabel = computed(() => {
   if (selectedIsActive.value) return t('pages.RoadDataSetupPage.alreadyActive')
@@ -108,13 +110,17 @@ const prepare = () => {
 
       <form class="prepare" @submit.prevent="prepare">
         <FormField class="region-field" :label="t('pages.RoadDataSetupPage.region')">
-          <SelectField v-model="region" :options="options" :disabled="!roadData || busy" />
+          <SelectField
+            v-model="region"
+            :options="options"
+            :disabled="!roadData || isRoadDataSetupBusy"
+          />
         </FormField>
         <button type="submit" :disabled="!canPrepare">
           {{ actionLabel }}
         </button>
         <p class="setup-status" role="status">
-          <LoaderCircle v-if="busy" class="spinner" :size="16" aria-hidden="true" />
+          <LoaderCircle v-if="isRoadDataSetupBusy" class="spinner" :size="16" aria-hidden="true" />
           {{ setupMessage }}
         </p>
       </form>

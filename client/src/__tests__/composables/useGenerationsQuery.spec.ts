@@ -54,6 +54,7 @@ describe('dataset generation', () => {
     )
     expect(JSON.parse(request.mock.calls[0]![1]!.body as string)).toEqual(payload)
     expect(query.generationStatus.value).toBe('queued')
+    expect(query.isGenerationError.value).toBe(false)
   })
 
   it('should poll every ten seconds until generation succeeds and prevent duplicate submissions', async () => {
@@ -70,9 +71,11 @@ describe('dataset generation', () => {
     expect(request).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(query.generationStatus.value).toBe('queued')
+    expect(query.isGenerationError.value).toBe(false)
     for (const status of ['generating', 'succeeded']) {
       await vi.advanceTimersByTimeAsync(10_000)
       expect(query.generationStatus.value).toBe(status)
+      expect(query.isGenerationError.value).toBe(false)
     }
     expect(request).toHaveBeenLastCalledWith(
       `/api/generations/${id}/`,
@@ -90,11 +93,13 @@ describe('dataset generation', () => {
     await query.createGeneration(input)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(query.generationStatus.value).toBe('statusUnavailable')
+    expect(query.isGenerationError.value).toBe(true)
     expect(query.isGenerationBusy.value).toBe(true)
     await query.createGeneration(input)
     expect(request).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(10_000)
     expect(query.generationStatus.value).toBe('generating')
+    expect(query.isGenerationError.value).toBe(false)
   })
 
   it.each([
@@ -108,6 +113,7 @@ describe('dataset generation', () => {
       await query.createGeneration(input)
       await vi.advanceTimersByTimeAsync(30_000)
       expect(query.generationStatus.value).toBe(status)
+      expect(query.isGenerationError.value).toBe(status !== 'succeeded')
       expect(query.isGenerationBusy.value).toBe(false)
       expect(query.generationFailureReason.value).toBe(
         status === 'failed' ? 'Queue unavailable' : '',
@@ -116,6 +122,7 @@ describe('dataset generation', () => {
       request.mockResolvedValueOnce(accepted())
       await query.createGeneration(input)
       expect(query.generationStatus.value).toBe('queued')
+      expect(query.isGenerationError.value).toBe(false)
     },
   )
 
@@ -123,12 +130,14 @@ describe('dataset generation', () => {
     request.mockReset().mockResolvedValueOnce(new Response(null, { status: 503 }))
     await query.createGeneration(input)
     expect(query.generationStatus.value).toBe('submitFailed')
+    expect(query.isGenerationError.value).toBe(true)
     expect(query.isGenerationBusy.value).toBe(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(request).toHaveBeenCalledTimes(1)
     request.mockResolvedValueOnce(accepted())
     await query.createGeneration(input)
     expect(query.generationStatus.value).toBe('queued')
+    expect(query.isGenerationError.value).toBe(false)
   })
 
   it.each(['creation', 'status'])(

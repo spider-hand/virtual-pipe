@@ -111,6 +111,12 @@ export const useTemplatesQuery = (active: Readonly<Ref<boolean>> | boolean = fal
     return data.value?.status ?? 'uploading'
   })
 
+  const isTemplateError = computed(() =>
+    ['submitFailed', 'uploadFailed', 'failed', 'notFound', 'statusUnavailable'].includes(
+      templateStatus.value,
+    ),
+  )
+
   const isTemplateBusy = computed(
     () =>
       isPending.value ||
@@ -136,6 +142,7 @@ export const useTemplatesQuery = (active: Readonly<Ref<boolean>> | boolean = fal
     templateFailureReason: computed(() => data.value?.failureReason ?? ''),
     isTemplatePending: isPending,
     isTemplateBusy,
+    isTemplateError,
     createTemplate,
   }
 }

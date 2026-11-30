@@ -35,6 +35,7 @@ const {
   generationStatus,
   generationFailureReason,
   isGenerationBusy,
+  isGenerationError,
   createGeneration,
 } = useGenerationsQuery()
 
@@ -57,10 +58,6 @@ const options = computed(() => [
 watch(templates, () => {
   if (!selectedTemplate.value) selectedTemplateId.value = ''
 })
-
-const isGenerationError = computed(() =>
-  ['submitFailed', 'failed', 'notFound', 'statusUnavailable'].includes(generationStatus.value),
-)
 
 const areaTypes = ['district', 'prefecture'] as const
 const areaType = ref<(typeof areaTypes)[number]>('district')
