@@ -14,8 +14,10 @@ const render = (value = definition) =>
 
 describe('template definition preview', () => {
   it('should render the default state', () => {
+    // Show a template containing related files and generation rules.
     const wrapper = render()
 
+    // Verify that filenames, columns, and generation rules are readable without editing controls.
     expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual([
       '管路.csv',
       '設備.parquet',
@@ -37,6 +39,7 @@ describe('template definition preview', () => {
     ])
       expect(wrapper.text()).toContain(text)
     expect(wrapper.find('input, select, button').exists()).toBe(false)
+
     wrapper.unmount()
   })
 
@@ -65,6 +68,7 @@ describe('template definition preview', () => {
       'Polygon · GEOJSON · EPSG:4326',
     ],
   ])('should describe the %j generation rule', (rule, expected) => {
+    // Prepare a template column with the generation rule being previewed.
     const valueTypes: Record<TemplateRule['kind'], TemplateColumn['value_type']> = {
       choices: 'string',
       integer_range: 'integer',
@@ -79,6 +83,7 @@ describe('template definition preview', () => {
       geometry: 'geometry',
     }
 
+    // Show the template definition preview.
     const wrapper = render({
       files: [
         {
@@ -89,11 +94,14 @@ describe('template definition preview', () => {
       ],
     })
 
+    // Verify that the column rule is described in the preview.
     expect(wrapper.text()).toContain(expected)
+
     wrapper.unmount()
   })
 
   it('should label timestamps without a timezone explicitly', () => {
+    // Show the template definition preview.
     const wrapper = render({
       files: [
         {
@@ -115,7 +123,9 @@ describe('template definition preview', () => {
       ],
     })
 
+    // Verify that the preview explicitly labels the missing timezone.
     expect(wrapper.text()).toContain('Timezone: None (naive)')
+
     wrapper.unmount()
   })
 })

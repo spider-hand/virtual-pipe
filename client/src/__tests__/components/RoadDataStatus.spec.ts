@@ -12,6 +12,7 @@ describe('RoadDataStatus', () => {
     { active_region: null, has_roads: true, label: 'Unknown' },
     { active_region: null, has_roads: false, label: 'No road data' },
   ])('should show $label for the current coverage', async ({ label, ...coverage }) => {
+    // Open the coverage indicator with the current road data availability.
     vi.stubGlobal(
       'fetch',
       vi
@@ -26,7 +27,9 @@ describe('RoadDataStatus', () => {
     })
     await flushPromises()
 
+    // Verify that the coverage label describes the available road data.
     expect(wrapper.get('[role="status"]').text()).toBe(label)
+
     wrapper.unmount()
   })
 })

@@ -38,14 +38,14 @@ const render = (active = true) => {
   const wrapper = mount(
     defineComponent({
       components: { GenerationExportForm },
+      props: { active: Boolean },
       setup: () => ({
-        active: shallowRef(active),
         result: shallowRef<GenerationMapResult | null>(null),
       }),
       template:
         '<GenerationExportForm :active="active" :generation-result="result" @select="result = $event" />',
     }),
-    { global: { plugins: createTestPlugins() } },
+    { props: { active }, global: { plugins: createTestPlugins() } },
   )
 
   wrappers.push(wrapper)
@@ -60,17 +60,18 @@ afterEach(() => {
 
 describe('dataset export selection', () => {
   it('should render the default state', () => {
-    const request = vi.fn<typeof fetch>()
-    vi.stubGlobal('fetch', request)
+    // Open the export form before its tab is active.
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>())
 
     const wrapper = render(false)
 
-    expect(request).not.toHaveBeenCalled()
+    // Verify that no dataset is selected and exporting is unavailable.
     expect(wrapper.get('select').element.value).toBe('')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 
   it('should display only dataset names and preserve the selected dataset across tab visits', async () => {
+    // Open the export form with saved datasets available.
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>().mockImplementation(async () => Response.json(datasets)),
@@ -78,6 +79,7 @@ describe('dataset export selection', () => {
     const wrapper = render()
     await flushPromises()
 
+    // Verify that the newest dataset is selected and both options display only their names.
     expect(wrapper.get('select').element.value).toBe('newest')
     expect(
       wrapper
@@ -85,29 +87,43 @@ describe('dataset export selection', () => {
         .slice(1)
         .map((option) => option.text()),
     ).toEqual(['同じ名前', '同じ名前'])
+
+    // Choose the older dataset that has the same display name.
     await wrapper.get('select').setValue('older')
-    expect(wrapper.vm.result).toMatchObject({
-      generationId: 'older',
-      area: { code: '01' },
-      files: ['points.parquet'],
-    })
-    wrapper.vm.active = false
+
+    // Verify that select is emitted with the chosen dataset, area, and files.
+    expect(wrapper.getComponent(GenerationExportForm).emitted('select')?.at(-1)).toEqual([
+      {
+        generationId: 'older',
+        name: datasets[1]!.name,
+        area: { code: '01', label: '北海道', labelEn: 'Hokkaido', bounds: [140, 41, 146, 46] },
+        files: ['points.parquet'],
+      },
+    ])
+
+    // Leave the export tab, then return and wait for its dataset list to refresh.
+    await wrapper.setProps({ active: false })
     await flushPromises()
-    wrapper.vm.active = true
+    await wrapper.setProps({ active: true })
     await flushPromises()
+
+    // Verify that the older dataset stays selected after returning to the tab.
     expect(wrapper.get('select').element.value).toBe('older')
   })
 
   it('should show an empty state without an exportable selection', async () => {
+    // Open the export form when no generated datasets are available.
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
     const wrapper = render()
     await flushPromises()
 
+    // Verify that the empty state explains why exporting is unavailable.
     expect(wrapper.get('[role="status"]').text()).toBe('No generated datasets yet.')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 
   it('should allow retry after the dataset list cannot be loaded', async () => {
+    // Open the export form with a failed list request that succeeds on retry.
     const request = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -116,17 +132,23 @@ describe('dataset export selection', () => {
     const wrapper = render()
     await flushPromises()
 
+    // Verify that the failed list request is explained.
     expect(wrapper.get('[role="alert"]').text()).toContain('Could not load datasets.')
+
+    // Retry loading the dataset list.
     await wrapper.get('button[type="button"]').trigger('click')
     await flushPromises()
+
+    // Verify that the newest dataset is selected and the loading error is cleared.
     expect(wrapper.get('select').element.value).toBe('newest')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it('should export the selected dataset by name and prevent selection changes during download', async () => {
+    // Keep the download pending so its progress can be observed.
     let resolve!: (response: Response) => void
     const request = vi.fn<typeof fetch>().mockImplementation(async (url) =>
-      String(url).endsWith('/export/')
+      String(url).endsWith('/older/export/')
         ? new Promise((accept) => {
             resolve = accept
           })
@@ -135,28 +157,36 @@ describe('dataset export selection', () => {
     vi.stubGlobal('fetch', request)
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:export')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
-      expect(this.download).toBe('同じ名前.zip')
+    const downloads: string[] = []
+
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      downloads.push(this.download)
     })
     const wrapper = render()
     await flushPromises()
+
+    // Choose the older dataset that has the same display name.
     await wrapper.get('select').setValue('older')
+
+    // Export the selected dataset and wait for the server response.
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
+    // Verify that the dataset cannot change during the download and progress is shown.
     expect(wrapper.get('select').attributes('disabled')).toBeDefined()
     expect(wrapper.get('button[type="submit"]').attributes('aria-busy')).toBe('true')
-    expect(request).toHaveBeenLastCalledWith(
-      '/api/generations/older/export/',
-      expect.objectContaining({ method: 'GET' }),
-    )
+
+    // Let the selected dataset download finish.
     resolve(new Response(new Blob(['zip'])))
     await flushPromises()
-    expect(click).toHaveBeenCalledOnce()
+
+    // Verify that the archive uses the dataset name and selection is available again.
+    expect(downloads).toEqual(['同じ名前.zip'])
     expect(wrapper.get('select').attributes('disabled')).toBeUndefined()
   })
 
   it('should show export errors only for the affected dataset and allow another selection', async () => {
+    // Open the export form with saved datasets available.
     vi.stubGlobal(
       'fetch',
       vi
@@ -169,16 +199,24 @@ describe('dataset export selection', () => {
     )
     const wrapper = render()
     await flushPromises()
+
+    // Export the selected dataset and wait for the server response.
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
+    // Verify that the export failure is explained for the selected dataset.
     expect(wrapper.get('[role="alert"]').text()).toContain('Cannot export lines.csv: shape.')
+
+    // Choose the older dataset that has the same display name.
     await wrapper.get('select').setValue('older')
+
+    // Verify that the error is cleared and the selected dataset is available.
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
   })
 
   it('should keep datasets exportable when their area information is missing', async () => {
+    // Open the export form with saved datasets available.
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(Response.json([{ ...datasets[0], area: null }])),
@@ -186,6 +224,7 @@ describe('dataset export selection', () => {
     const wrapper = render()
     await flushPromises()
 
+    // Verify that the dataset remains selectable and exportable with an explanation of its missing area.
     expect(wrapper.findAll('option')[1]!.text()).toBe('同じ名前')
     expect(wrapper.get('[role="status"]').text()).toContain('Area information is unavailable')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()

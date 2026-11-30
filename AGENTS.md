@@ -23,6 +23,8 @@ A local tool that generates synthetic pipe datasets from OpenStreetMap roads. Us
 - Always use `@` alias instead of relative paths for imports within `client/src`.
 - Mirror paths relative to `client/src/` under `client/src/__tests__/`. For example, place tests for `components/Map.vue` in `__tests__/components/Map.spec.ts`.
 - Always use `it("should ...")` for test cases.
+- In component and page unit tests, use comments to describe user actions, displayed states, and expected results. Separate these logical blocks with one blank line; keep an action and its asynchronous waits together, followed by a separate commented verification block. For initial-render tests, separate rendering from verifying the initial state.
+- Organize component and page test cases around UI outcomes or public emitted events. Verify method calls only as evidence of those outcomes within a case. Describe map SDK assertions as map behavior, and describe emitted-event assertions by the event name and payload.
 - Always include one default-state test when it helps establish the baseline render in component tests; name it `should render the default state`.
 - Do not assert child-component internals from parent or page tests unless the parent is explicitly responsible for the output.
 - Always use `it.each(...)` when multiple meaningful inputs exercise the same behavior.
