@@ -45,7 +45,7 @@ const toggleLayer = (file: string) => {
 }
 
 h2 {
-  margin: 0 0 var(--space-xxs);
+  margin: 0 0 var(--space-xs);
   font: var(--font-caption);
   color: var(--color-muted);
 }
@@ -60,7 +60,7 @@ label {
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  min-height: 44px;
+  min-height: 32px;
   cursor: pointer;
   font: var(--font-body-sm);
 }
