@@ -197,8 +197,8 @@ onMounted(() => {
 
   map = new MapLibreMap({
     container: container.value,
-    center: [134.0466, 34.3447],
-    zoom: 13,
+    center: [139.6917, 35.6895],
+    zoom: 4.5,
     style: {
       version: 8,
       sources: {
