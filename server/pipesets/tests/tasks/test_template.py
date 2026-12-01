@@ -1,3 +1,4 @@
+import io
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -74,13 +75,36 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
 ):
     # Store an uploaded sample and provide a complete analysis response.
     settings.OPENAI_API_KEY = "test-key"
-    template = Template.objects.create(name="Samples", file_count=1, status="queued")
-    inference_result["files"] = inference_result["files"][:1]
+    template = Template.objects.create(name="Samples", file_count=2, status="queued")
     columns = inference_result["files"][0]["columns"]
+    references = inference_result["files"][1]
+    references["filename"] = "equipment.csv"
+    for name, offset in (("asset_copy_id", 0), ("other_asset_id", 1)):
+        references["columns"].append(
+            column(
+                name,
+                rule={**references["columns"][0]["rule"], "row_offset": offset},
+            )
+        )
 
     header = ",".join(c["name"] for c in columns)
     row = ",".join(["0001", "hello", "", "POINT (139 35)", ""])
-    stored_file(template_storage, template, "assets.csv", f"{header}\n{row}\n".encode())
+    reference_header = ",".join(c["name"] for c in references["columns"])
+    uploads = {
+        "assets.csv": f"{header}\n{row}\n".encode(),
+        "equipment.csv": f"{reference_header}\n0001,0001,0002\n".encode(),
+    }
+    template_storage.get_paginator.return_value.paginate.return_value = [
+        {
+            "Contents": [
+                {"Key": f"{template.id}/{filename}", "Size": len(data)}
+                for filename, data in uploads.items()
+            ]
+        }
+    ]
+    template_storage.get_object.side_effect = [
+        {"Body": io.BytesIO(data)} for data in uploads.values()
+    ]
 
     response = SimpleNamespace(
         status="completed",
@@ -100,11 +124,18 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
 
     template.refresh_from_db()
 
-    # Verify: Analysis succeeds once, saves source metadata and columns, and retains the uploaded sample.
-    assert template.status == "succeeded"
+    # Verify: Analysis succeeds once, saves source metadata and all columns including FK offsets, and retains uploads.
+    assert template.status == "succeeded", template.failure_reason
     assert template.definition["files"][0]["source_row_count"] == 1
     assert template.analysis_metadata["response_id"] == "resp-test"
     assert template.definition["files"][0]["columns"] == columns
+    saved_references = template.definition["files"][1]
+    assert saved_references["source_row_count"] == 1
+    assert (
+        saved_references["columns"]
+        == response.output_parsed.model_dump()["files"][1]["columns"]
+    )
+    assert [c["rule"]["row_offset"] for c in saved_references["columns"]] == [0, 0, 1]
     client.responses.parse.assert_called_once()
     template_storage.delete_object.assert_not_called()
 
@@ -164,67 +195,6 @@ def test_files_without_geometry_or_foreign_keys_fail_analysis_without_replacing_
     assert template.status == "failed"
     assert template.failure_reason == (
         "A geometry column or foreign key column is required for equipment.parquet."
-    )
-    assert template.definition == definition
-    assert template.analysis_metadata == metadata
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    "has_saved_definition",
-    [
-        pytest.param(False, id="failed-analysis-keeps-definition-absent"),
-        pytest.param(True, id="failed-analysis-preserves-saved-definition"),
-    ],
-)
-def test_multiple_foreign_key_columns_fail_analysis_without_replacing_saved_results(
-    template_samples,
-    inference_result,
-    settings,
-    has_saved_definition,
-):
-    # Provide two foreign key columns, optionally retaining earlier saved results.
-    foreign_key_count = 2
-    settings.OPENAI_API_KEY = "test-key"
-    definition = deepcopy(inference_result) if has_saved_definition else None
-    metadata = {"model": "previous-model"} if has_saved_definition else {}
-    template = Template.objects.create(
-        name="Samples",
-        file_count=2,
-        status="queued",
-        definition=definition,
-        analysis_metadata=metadata,
-    )
-    columns = inference_result["files"][1]["columns"]
-    for index in range(1, foreign_key_count):
-        columns.append(column(f"asset_id_{index}", rule=deepcopy(columns[0]["rule"])))
-
-    template_samples[1]["column_names"] = [c["name"] for c in columns]
-
-    response = SimpleNamespace(
-        status="completed",
-        output_parsed=Inference.model_validate(inference_result),
-        model="test-model",
-        id="resp-test",
-    )
-    with (
-        patch("pipesets.tasks.template.load_samples", return_value=template_samples),
-        patch("pipesets.template_analysis.OpenAI") as factory,
-    ):
-        factory.return_value.__enter__.return_value.responses.parse.return_value = (
-            response
-        )
-
-        # Run the template analysis job.
-        analyze_template(str(template.id))
-
-    template.refresh_from_db()
-
-    # Verify: Analysis identifies every unsupported foreign key column and preserves saved results.
-    assert template.status == "failed"
-    assert template.failure_reason == (
-        "Multiple foreign key columns are unsupported for equipment.parquet: "
-        f"{', '.join(c['name'] for c in columns)}."
     )
     assert template.definition == definition
     assert template.analysis_metadata == metadata

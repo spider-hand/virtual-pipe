@@ -44,6 +44,19 @@ cycles. Referenced rows may be outside the sample. Generate new identifiers;
 for sequences use only {"kind":"sequence"}, without source numbering or
 formatting settings.
 
+Allow multiple foreign-key columns per file. Within each file, group foreign
+keys by their referenced filename. Compare their values across every sampled
+row: columns whose values always match belong to the same record group;
+even one differing row means separate groups. Treat null and empty strings
+as the same missing value; one missing value and one nonmissing value differ.
+With zero sampled rows, all foreign keys to the same file share one group.
+Assign row_offset starting at 0 to each distinct record group in column
+order, increasing by 1 for each new group. Columns in the same group share
+the same row_offset. Restart numbering for each referenced file; a single
+foreign key uses 0. Do not use names or inferred semantics to override these
+sample comparisons. During generation, offsets select successive referenced
+records, wrapping from the last record to the first.
+
 For geometry, infer the supported type and preserve its storage encoding.
 Preserve CRS explicitly supplied by SRID or metadata; otherwise return
 EPSG:4326 as the CRS for newly generated output. Do not infer source CRS

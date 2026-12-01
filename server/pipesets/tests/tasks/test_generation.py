@@ -362,6 +362,117 @@ def test_related_files_generate_one_row_per_road_with_valid_keys_and_geometries(
         assert metric.length == pytest.approx(40, abs=0.001)
 
 
+def test_multiple_foreign_keys_preserve_record_groups_and_wrap_each_target_independently(
+    generation, roads, monkeypatch
+):
+    # Define references before both targets, with matching keys, shifted keys, and single-row batches.
+    monkeypatch.setattr(generator, "BATCH_SIZE", 1)
+    first = spatial_file("nodes.csv", "Point", "string")
+    first["columns"][0]["rule"] = {"kind": "uuid"}
+    second = spatial_file("areas.csv", "Polygon")
+    references = {
+        "filename": "links.csv",
+        "primary_key": None,
+        "columns": [
+            column(
+                name,
+                value_type,
+                {
+                    "kind": "foreign_key",
+                    "filename": filename,
+                    "column": "id",
+                    "row_offset": offset,
+                },
+            )
+            for name, value_type, filename, offset in [
+                ("start_id", "string", "nodes.csv", 0),
+                ("inspection_id", "string", "nodes.csv", 0),
+                ("end_id", "string", "nodes.csv", 1),
+                ("area_id", "integer", "areas.csv", 0),
+                ("other_area_id", "integer", "areas.csv", 1),
+            ]
+        ],
+    }
+    generation.template.definition = {"files": [references, second, first]}
+    generation.template.save()
+
+    # Run the dataset generation job.
+    generate_dataset.run(str(generation.id))
+    generation.refresh_from_db()
+
+    # Verify: Every reference uses its own target, matching groups stay equal, and shifted groups wrap.
+    assert generation.status == "succeeded", generation.failure_reason
+    node_ids = list(
+        Entity.objects.filter(generation=generation, file="nodes.csv")
+        .order_by("id")
+        .values_list("attributes__id", flat=True)
+    )
+    link_attributes = list(
+        Entity.objects.filter(generation=generation, file="links.csv")
+        .order_by("id")
+        .values_list("attributes", flat=True)
+    )
+    assert link_attributes == [
+        {
+            "start_id": node_ids[index],
+            "inspection_id": node_ids[index],
+            "end_id": node_ids[(index + 1) % 2],
+            "area_id": index + 1,
+            "other_area_id": (index + 1) % 2 + 1,
+        }
+        for index in range(2)
+    ]
+
+
+@pytest.mark.parametrize(
+    "road_count",
+    [
+        pytest.param(1, id="one-record-cannot-fill-two-groups"),
+        pytest.param(2, id="two-records-cannot-fill-three-groups"),
+    ],
+)
+def test_excess_foreign_key_record_groups_fail_without_saving_entities(
+    generation, roads, monkeypatch, road_count
+):
+    # Provide one more reference group than target rows, with earlier target batches already saved.
+    monkeypatch.setattr(generator, "BATCH_SIZE", 1)
+    if road_count == 1:
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM osm.roads WHERE osm_id = 4")
+
+    generation.template.definition["files"].append(
+        {
+            "filename": "links.csv",
+            "primary_key": None,
+            "columns": [
+                column(
+                    f"road_id_{offset}",
+                    "integer",
+                    {
+                        "kind": "foreign_key",
+                        "filename": "roads.csv",
+                        "column": "id",
+                        "row_offset": offset,
+                    },
+                )
+                for offset in range(road_count + 1)
+            ],
+        }
+    )
+    generation.template.save()
+
+    # Run the dataset generation job.
+    generate_dataset.run(str(generation.id))
+    generation.refresh_from_db()
+
+    # Verify: The error identifies both files and all generated entities are rolled back.
+    assert generation.status == "failed"
+    assert generation.failure_reason == (
+        "Too many foreign key record groups for links.csv: roads.csv."
+    )
+    assert not Entity.objects.filter(generation=generation).exists()
+
+
 def test_generated_attributes_are_saved_without_nulls_or_geometry_columns(
     generation, roads
 ):

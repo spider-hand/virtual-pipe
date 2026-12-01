@@ -1,6 +1,8 @@
 # Generate related entities one-to-one
 
-**Status** Accepted
+**Status** Suspended
+
+Replaced by [Assign foreign keys by sampled record groups](assign-foreign-keys-by-sampled-record-groups.md).
 
 ## Context
 

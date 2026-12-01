@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ContractError(ValueError):
@@ -76,6 +76,7 @@ class ForeignKey(Contract):
     kind: Literal["foreign_key"]
     filename: str
     column: str
+    row_offset: int = Field(default_factory=lambda: 0, ge=0)
 
 
 class BooleanRule(Contract):
@@ -168,12 +169,6 @@ def validate_inference(inference, samples):
         foreign_key_columns = [
             c.name for c in file.columns if isinstance(c.rule, ForeignKey)
         ]
-        if len(foreign_key_columns) > 1:
-            raise ContractError(
-                f"Multiple foreign key columns are unsupported for {file.filename}: "
-                f"{', '.join(foreign_key_columns)}."
-            )
-
         if file.primary_key is not None:
             key = columns.get(file.primary_key)
             if (
@@ -182,6 +177,9 @@ def validate_inference(inference, samples):
                 or key.nullable is True
             ):
                 raise ContractError(f"Invalid primary key: {file.filename}.")
+
+        reference_offsets = {}
+        reference_samples = {}
 
         for column in file.columns:
             location = f"{file.filename}: {column.name}"
@@ -223,6 +221,31 @@ def validate_inference(inference, samples):
                     )
 
                 dependencies[file.filename].add(rule.filename)
+
+                offsets = reference_offsets.setdefault(rule.filename, [])
+                if rule.row_offset not in offsets:
+                    if rule.row_offset != len(offsets):
+                        raise ContractError(
+                            f"Foreign key row_offset must start at zero and be consecutive for {location}."
+                        )
+
+                    offsets.append(rule.row_offset)
+
+                if "rows" in sample:
+                    position = sample["column_names"].index(column.name)
+                    values = [
+                        None if row[position] in (None, "") else row[position]
+                        for row in sample["rows"]
+                    ]
+                    groups = reference_samples.setdefault(rule.filename, [])
+                    if values not in groups:
+                        groups.append(values)
+
+                    if rule.row_offset != groups.index(values):
+                        raise ContractError(
+                            f"Foreign key row_offset does not match sampled records for {location}."
+                        )
+
                 continue
 
             if column.value_type not in allowed[rule.kind]:

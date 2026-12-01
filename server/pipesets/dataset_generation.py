@@ -249,19 +249,24 @@ def generate_entities(generation):
 
     while files:
         for file in files:
-            foreign_key = next(
-                (c for c in file.columns if c.rule.kind == "foreign_key"), None
-            )
-            if foreign_key is None or foreign_key.rule.filename in keys:
+            foreign_keys = [c for c in file.columns if c.rule.kind == "foreign_key"]
+            if all(c.rule.filename in keys for c in foreign_keys):
                 break
         else:
             raise GenerationError("The saved template contains unresolved references.")
 
-        target_keys = keys[foreign_key.rule.filename] if foreign_key else None
-        if target_keys is not None and len(target_keys) != len(roads):
-            raise GenerationError(
-                f"Reference target is empty or incomplete: {file.filename}."
-            )
+        for column in foreign_keys:
+            target_keys = keys[column.rule.filename]
+            if len(target_keys) != len(roads):
+                raise GenerationError(
+                    f"Reference target is empty or incomplete: {file.filename}."
+                )
+
+            if column.rule.row_offset >= len(target_keys):
+                raise GenerationError(
+                    f"Too many foreign key record groups for {file.filename}: "
+                    f"{column.rule.filename}."
+                )
 
         file_keys = []
         batch = []
@@ -275,7 +280,10 @@ def generate_entities(generation):
                         continue
 
                     if column.rule.kind == "foreign_key":
-                        value = target_keys[index - 1]
+                        target_keys = keys[column.rule.filename]
+                        value = target_keys[
+                            (index - 1 + column.rule.row_offset) % len(target_keys)
+                        ]
                     elif column.name == file.primary_key and column.rule.kind != "uuid":
                         value = index if column.value_type == "integer" else str(index)
                     else:

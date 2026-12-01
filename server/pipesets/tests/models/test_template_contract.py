@@ -11,6 +11,130 @@ from pipesets.models.template_contract import (
 from pipesets.tests.template_helpers import column
 
 
+@pytest.fixture
+def multiple_reference_samples(template_samples, inference_result):
+    columns = inference_result["files"][1]["columns"]
+    for name in ("asset_copy_id", "other_asset_id"):
+        columns.append(column(name, rule=deepcopy(columns[0]["rule"])))
+
+    template_samples[1]["column_names"] = [c["name"] for c in columns]
+    return template_samples, inference_result
+
+
+@pytest.mark.parametrize(
+    "rows,offsets",
+    [
+        pytest.param(
+            [["a", "a", "a"], ["b", "b", "b"]], [0, 0, 0], id="all-records-match"
+        ),
+        pytest.param(
+            [["a", "b", "c"]], [0, 1, 2], id="every-column-has-a-distinct-group"
+        ),
+        pytest.param(
+            [["a", "a", "b"], ["b", "b", "c"]],
+            [0, 0, 1],
+            id="matching-and-distinct-groups-coexist",
+        ),
+        pytest.param(
+            [["a", "a", "a"], ["b", "c", "b"]],
+            [0, 1, 0],
+            id="one-exception-separates-record-groups",
+        ),
+    ],
+)
+def test_foreign_keys_share_offsets_only_when_all_sampled_records_match(
+    multiple_reference_samples, rows, offsets
+):
+    # Provide foreign keys with the selected sampled record relationships.
+    samples, result = multiple_reference_samples
+    samples[1]["rows"] = rows
+    for target_column, offset in zip(
+        result["files"][1]["columns"], offsets, strict=True
+    ):
+        target_column["rule"]["row_offset"] = offset
+
+    # Validate the inferred relationships and verify that their offsets are accepted.
+    validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.parametrize(
+    "row,offsets",
+    [
+        pytest.param([None, "", None], [0, 0, 0], id="null-and-empty-are-equivalent"),
+        pytest.param(
+            ["a", None, "a"], [0, 1, 0], id="one-missing-value-separates-groups"
+        ),
+    ],
+)
+def test_missing_foreign_key_values_participate_in_record_comparisons(
+    multiple_reference_samples, row, offsets
+):
+    # Include the selected missing values in the sampled foreign keys.
+    samples, result = multiple_reference_samples
+    samples[1]["rows"] = [row]
+    for target_column, offset in zip(
+        result["files"][1]["columns"], offsets, strict=True
+    ):
+        target_column["rule"]["row_offset"] = offset
+
+    # Validate the inferred relationships and verify that missing values are compared.
+    validate_inference(Inference.model_validate(result), samples)
+
+
+def test_foreign_keys_without_sampled_rows_share_the_same_record_group(
+    multiple_reference_samples,
+):
+    # Provide no sampled rows and leave all foreign keys at the default offset.
+    samples, result = multiple_reference_samples
+    samples[1]["rows"] = []
+
+    # Validate the inferred relationships and verify that the single group is accepted.
+    validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.parametrize(
+    "offsets",
+    [
+        pytest.param([1, 1, 1], id="offsets-must-start-at-zero"),
+        pytest.param([0, 2, 0], id="offsets-must-not-skip-a-group"),
+        pytest.param([0, 1, 0], id="matching-values-must-share-an-offset"),
+        pytest.param([0, 0, 0], id="different-values-must-have-distinct-offsets"),
+    ],
+)
+def test_inconsistent_foreign_key_offsets_are_rejected(
+    multiple_reference_samples, offsets
+):
+    # Provide offsets that conflict with column order or sampled record groups.
+    samples, result = multiple_reference_samples
+    samples[1]["rows"] = [["a", "a", "b"]]
+    for target_column, offset in zip(
+        result["files"][1]["columns"], offsets, strict=True
+    ):
+        target_column["rule"]["row_offset"] = offset
+
+    # Verify: Validation rejects the offsets and identifies the affected file and setting.
+    with pytest.raises(ContractError, match="row_offset.*equipment.parquet"):
+        validate_inference(Inference.model_validate(result), samples)
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [
+        pytest.param(-1, id="negative-offset-is-rejected"),
+        pytest.param(0.5, id="fractional-offset-is-rejected"),
+        pytest.param(True, id="boolean-offset-is-rejected"),
+        pytest.param(None, id="null-offset-is-rejected"),
+    ],
+)
+def test_foreign_key_offsets_require_nonnegative_integers(inference_result, offset):
+    # Set a foreign key offset to an unsupported value.
+    inference_result["files"][1]["columns"][0]["rule"]["row_offset"] = offset
+
+    # Verify: Response validation rejects the unsupported offset.
+    with pytest.raises(ValidationError):
+        Inference.model_validate(inference_result)
+
+
 @pytest.mark.parametrize(
     "change",
     [
