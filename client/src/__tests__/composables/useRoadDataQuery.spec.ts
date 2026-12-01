@@ -31,6 +31,7 @@ describe('road data setup', () => {
 
   afterEach(() => {
     scope.stop()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -94,5 +95,46 @@ describe('road data setup', () => {
 
     // Verify that a failed setup does not keep the resource busy.
     expect(query.isRoadDataSetupBusy.value).toBe(false)
+  })
+  it('should refresh coverage after a conflicting setup request and clear a resolved conflict', async () => {
+    // Load coverage while another request is about to activate Shikoku.
+    request
+      .mockResolvedValueOnce(Response.json(coverage))
+      .mockResolvedValueOnce(new Response(null, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ ...coverage, active_region: 'shikoku' }))
+    await loadRoadData()
+
+    // Submit the region activated by the other request.
+    query.createRoadDataSetup('shikoku')
+    await flushPromises()
+
+    // Verify that coverage is refreshed and the resolved conflict is no longer exposed as an error.
+    expect(query.roadData.value?.activeRegion).toBe('shikoku')
+    expect(query.roadDataSetupError.value).toBeUndefined()
+  })
+
+  it('should poll ongoing imports and expose updated coverage when they finish', async () => {
+    // Load an import that will finish on the next progress request.
+    vi.useFakeTimers()
+    request
+      .mockResolvedValueOnce(
+        Response.json({ ...coverage, setup: { ...setup, status: 'importing' } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          ...coverage,
+          active_region: 'shikoku',
+          setup: { ...setup, status: 'succeeded' },
+        }),
+      )
+    await loadRoadData()
+
+    // Wait for the next progress request.
+    await vi.advanceTimersByTimeAsync(2_001)
+
+    // Verify that the query exposes completed coverage and stops reporting busy work.
+    expect(query.roadData.value?.activeRegion).toBe('shikoku')
+    expect(query.isRoadDataSetupBusy.value).toBe(false)
+    expect(request).toHaveBeenCalledTimes(2)
   })
 })

@@ -1,537 +1,313 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref, shallowRef } from 'vue'
 
 import { createTestPlugins } from '@/__tests__/testSetup'
 import { template } from '@/__tests__/fixtures/templates'
 import GenerationForm from '@/components/GenerationForm.vue'
+import DistrictSearch from '@/components/DistrictSearch.vue'
+import AreaSearch from '@/components/AreaSearch.vue'
+import type { GenerationCreate, GenerationStatus } from '@/services'
+import type { TemplateDefinition } from '@/types/templateDefinition'
+
+const mocks = vi.hoisted(() => ({
+  useGenerationsQuery: vi.fn<() => ReturnType<typeof createGenerationQuery>>(),
+  useTemplatesQuery: vi.fn<() => ReturnType<typeof createTemplateQuery>>(),
+  usePrefecturesQuery: vi.fn<() => ReturnType<typeof createPrefectureQuery>>(),
+}))
+
+vi.mock('@/composables/useGenerationsQuery', () => ({
+  useGenerationsQuery: mocks.useGenerationsQuery,
+}))
+vi.mock('@/composables/useTemplatesQuery', () => ({ useTemplatesQuery: mocks.useTemplatesQuery }))
+vi.mock('@/composables/usePrefecturesQuery', () => ({
+  usePrefecturesQuery: mocks.usePrefecturesQuery,
+}))
+
+const district = { code: '01101', label: '札幌市中央区', bounds: [141, 43, 142, 44] }
+
+const prefecture = { code: '01', label: '北海道', labelEn: 'Hokkaido', bounds: [140, 41, 146, 46] }
+
+const createGenerationQuery = () => ({
+  generation: shallowRef<GenerationStatus>(),
+  generationStatus: ref('idle'),
+  generationFailureReason: ref(''),
+  isGenerationBusy: ref(false),
+  isGenerationError: ref(false),
+  createGeneration: vi.fn<(input: GenerationCreate) => void>(),
+})
+
+const createTemplateQuery = () => ({
+  templates: shallowRef<
+    Array<Omit<typeof template, 'definition'> & { definition: TemplateDefinition | null }>
+  >([template]),
+  isTemplatesFetching: ref(false),
+  isTemplatesError: ref(false),
+  loadTemplates: vi.fn<() => void>(),
+})
+
+const createPrefectureQuery = () => ({
+  prefectures: ref([prefecture]),
+  isPrefecturesFetching: ref(false),
+  isPrefecturesError: ref(false),
+})
+
+let generationQuery: ReturnType<typeof createGenerationQuery>
+
+let templateQuery: ReturnType<typeof createTemplateQuery>
 
 const wrappers: ReturnType<typeof mount>[] = []
 
-const render = (active = true) => {
+const render = () => {
   const wrapper = mount(GenerationForm, {
-    props: { active },
-    global: { plugins: createTestPlugins() },
+    props: { active: true },
+    global: {
+      plugins: createTestPlugins(),
+      stubs: { DistrictSearch: true, AreaSearch: true, TemplateDefinitionPreview: true },
+    },
   })
 
   wrappers.push(wrapper)
   return wrapper
 }
 
-const respond = (templates: unknown = [template]) => {
-  const request = vi
-    .fn<typeof fetch>()
-    .mockImplementation(async (url) =>
-      Response.json(String(url).startsWith('/api/templates/') ? templates : []),
-    )
-
-  vi.stubGlobal('fetch', request)
-  return request
+const enterInputs = async (wrapper: ReturnType<typeof render>, areaType = 'district') => {
+  // Enter valid generation inputs and receive the selected area from its search control.
+  await wrapper.get('input.text-input').setValue('生成データ')
+  await wrapper.get('select').setValue(template.id)
+  if (areaType === 'prefecture') {
+    await wrapper.get('input[value="prefecture"]').setValue(true)
+    wrapper.getComponent(AreaSearch).vm.$emit('select', prefecture)
+  } else {
+    wrapper.getComponent(DistrictSearch).vm.$emit('select', district)
+  }
+  await nextTick()
 }
+
+beforeEach(() => {
+  generationQuery = createGenerationQuery()
+  templateQuery = createTemplateQuery()
+  mocks.useGenerationsQuery.mockReturnValue(generationQuery)
+  mocks.useTemplatesQuery.mockReturnValue(templateQuery)
+  mocks.usePrefecturesQuery.mockReturnValue(createPrefectureQuery())
+})
 
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
-  vi.unstubAllGlobals()
+  vi.clearAllMocks()
 })
 
-describe('template selection', () => {
+describe('GenerationForm', () => {
   it('should render the default state', () => {
-    // Open the form before the generation tab is active.
-    respond()
+    // Open generation tools before entering inputs.
+    const wrapper = render()
 
-    const wrapper = render(false)
-
-    // Verify that no template is selected, no progress is shown, and generation is unavailable.
-    expect(wrapper.get('select').element.value).toBe('')
-    expect(wrapper.find('section').exists()).toBe(false)
-    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+    // Verify that generation is unavailable and no validation or progress feedback is shown.
+    expect(wrapper.get('input.text-input').element.value).toBe('')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
-  it('should offer available templates when entering the generation tab', async () => {
-    // Open the form before visiting the generation tab.
-    respond()
-
-    const wrapper = render(false)
-
-    // Enter the generation tab and wait for its templates.
-    await wrapper.setProps({ active: true })
-    await flushPromises()
-
-    // Verify that templates are selectable and loading feedback has cleared.
-    expect(wrapper.get('select').text()).toContain(template.name)
-    expect(wrapper.get('select').element.disabled).toBe(false)
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
-  })
-
-  it('should display the selected template and replace it when another is selected', async () => {
-    // Prepare two templates with different files and columns.
-    const other = {
-      ...template,
-      id: 'other',
-      name: 'Other',
-      definition: {
-        files: [{ ...template.definition.files[1], filename: 'other.csv', format: 'csv' }],
-      },
-    }
-
-    respond([template, other])
-
-    // Open generation tools, wait for templates, and select the first template.
+  it('should preserve entered inputs across tab visits and clear a removed template', async () => {
+    // Open generation tools and enter a valid draft.
     const wrapper = render()
-    await flushPromises()
-    await wrapper.get('select').setValue(template.id)
+    await enterInputs(wrapper)
 
-    // Verify that the selected template files are displayed.
-    expect(wrapper.text()).toContain('管路.csv')
-
-    // Select the other template.
-    await wrapper.get('select').setValue(other.id)
-
-    // Verify that the preview shows the new file and removes the previous columns.
-    expect(wrapper.text()).toContain('other.csv')
-    expect(wrapper.text()).not.toContain('material')
-  })
-
-  it('should preserve the selection on revisiting and clear it when the template disappears', async () => {
-    // Open generation tools and select an available template.
-    const request = respond()
-
-    const wrapper = render()
-    await flushPromises()
-    await wrapper.get('select').setValue(template.id)
-
-    // Leave the generation tab and return to refresh its templates.
+    // Leave generation tools and return.
     await wrapper.setProps({ active: false })
     await wrapper.setProps({ active: true })
-    await flushPromises()
 
-    // Verify that the template stays selected after returning.
-    expect(wrapper.get('select').element.value).toBe(template.id)
+    // Verify that returning preserves the draft and keeps generation available.
+    expect(wrapper.get('input.text-input').element.value).toBe('生成データ')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
 
-    // Remove the selected template on the server, then revisit the generation tab.
-    request.mockImplementation(async () => Response.json([]))
-    await wrapper.setProps({ active: false })
-    await wrapper.setProps({ active: true })
-    await flushPromises()
+    // Remove the selected template from the available list.
+    templateQuery.templates.value = []
+    await nextTick()
 
-    // Verify that the missing template is deselected and its preview disappears.
-    expect(wrapper.get('select').element.value).toBe('')
-    expect(wrapper.find('section').exists()).toBe(false)
+    // Verify that generation now requires a new template selection.
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 
-  it('should show loading until the templates arrive', async () => {
-    // Open generation tools while its template list is still loading.
-    respond()
-    let finish!: (response: Response) => void
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>((url) =>
-        String(url).includes('templates')
-          ? new Promise((resolve) => {
-              finish = resolve
-            })
-          : Promise.resolve(Response.json([])),
-      ),
-    )
-
+  it('should show template loading feedback', () => {
+    // Open the form while its template query is fetching.
+    templateQuery.isTemplatesFetching.value = true
     const wrapper = render()
-    await flushPromises()
 
-    // Verify that loading feedback is visible and template selection is unavailable.
-    expect(wrapper.text()).toContain('Loading templates…')
-    expect(wrapper.get('select').element.disabled).toBe(true)
-
-    // Let the available templates arrive.
-    finish(Response.json([template]))
-    await flushPromises()
-
-    // Verify that template selection becomes available.
-    expect(wrapper.get('select').element.disabled).toBe(false)
+    // Verify the form's own loading feedback.
+    expect(wrapper.get('[role="status"]').text()).toBe('Loading templates…')
   })
 
-  it('should disable template selection without a status message when no templates are ready', async () => {
-    // Open generation tools when no templates are ready.
-    respond([])
+  it('should offer retry after template retrieval fails', async () => {
+    // Open the form after template retrieval failed.
+    templateQuery.isTemplatesError.value = true
     const wrapper = render()
-    await flushPromises()
 
-    // Verify that selection is unavailable and no loading message remains.
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(wrapper.get('select').element.disabled).toBe(true)
-  })
+    // Request another template retrieval attempt.
+    await wrapper.get('button[type="button"]').trigger('click')
 
-  it('should recover from a failed list request when retried', async () => {
-    // Open generation tools when the template list cannot be loaded.
-    const request = respond()
-    request.mockImplementation(async (url) =>
-      String(url).includes('templates') ? new Response(null, { status: 503 }) : Response.json([]),
-    )
-    const wrapper = render()
-    await flushPromises()
-
-    // Verify that the template loading failure is explained.
+    // Verify that the form explains the failure and delegates retry.
     expect(wrapper.get('[role="alert"]').text()).toContain('Could not load templates.')
-
-    // Make templates available again, then retry from the error message.
-    request.mockImplementation(async (url) =>
-      Response.json(String(url).includes('templates') ? [template] : []),
-    )
-    await wrapper.get('button').trigger('click')
-    await flushPromises()
-
-    // Verify that the error is cleared and the template becomes selectable.
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.get('select').text()).toContain(template.name)
+    expect(templateQuery.loadTemplates).toHaveBeenCalledOnce()
   })
 
-  it.each([
-    null,
-    {},
-    { files: [{ columns: null }] },
-    { files: [{ ...template.definition.files[0], columns: [{ name: 'bad', rule: null }] }] },
-  ])(
-    'should explain a missing or invalid definition without breaking area selection: %j',
-    async (definition) => {
-      // Open generation tools and select a template with a missing or invalid definition.
-      respond([{ ...template, definition }])
+  it('should explain an unavailable template definition', async () => {
+    // Open generation tools with an unparseable template represented by the query as null.
+    templateQuery.templates.value = [{ ...template, definition: null }]
+    const wrapper = render()
 
-      const wrapper = render()
-      await flushPromises()
-      await wrapper.get('select').setValue(template.id)
+    // Select the template.
+    await wrapper.get('select').setValue(template.id)
 
-      // Verify that the definition problem is explained while area selection remains available.
-      expect(wrapper.get('[role="alert"]').text()).toContain('missing or invalid definition')
-      expect(wrapper.find('input[role="combobox"]').exists()).toBe(true)
-    },
-  )
-})
-
-const generationId = '7fc19571-3276-49e3-9ef0-4ccb7cd1d599'
-
-const district = { code: '01101', label: '札幌市中央区', bounds: [141, 43, 142, 44] }
-
-const prefecture = { code: '01', label: '北海道', bounds: [140, 41, 146, 46] }
-
-const respondToGeneration = (
-  creationStatus = 201,
-  statusResponse = () => Response.json({ id: generationId, status: 'queued' }),
-) => {
-  const request = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
-    const path = String(url)
-    if (path === '/api/generations/' && init?.method === 'POST') {
-      return creationStatus === 201
-        ? Response.json({ id: generationId, status: 'queued' }, { status: 201 })
-        : new Response(null, { status: creationStatus })
-    }
-    if (path.startsWith('/api/generations/')) return statusResponse()
-    if (path.startsWith('/api/templates/')) return Response.json([template])
-    if (path.startsWith('/api/prefectures/')) return Response.json([prefecture])
-    if (path.startsWith('/api/districts/')) return Response.json([district])
-
-    throw new Error(`Unexpected request: ${path}`)
+    // Verify that the form explains why generation is unavailable.
+    expect(wrapper.get('[role="alert"]').text()).toContain('missing or invalid definition')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
-  vi.stubGlobal('fetch', request)
-  return request
-}
 
-const selectGenerationInputs = async (wrapper: ReturnType<typeof render>, areaType: string) => {
-  // Enter the dataset name and choose its template.
-  await flushPromises()
-  await wrapper.get('input.text-input').setValue('生成データ')
-  await wrapper.get('select').setValue(template.id)
-
-  // Choose the area type and select a matching search suggestion.
-  if (areaType === 'prefecture') {
-    await wrapper.get('input[value="prefecture"]').setValue(true)
-  }
-
-  const search = wrapper.get('input[role="combobox"]')
-  await search.trigger('focus')
-  await search.setValue(areaType === 'district' ? '札幌' : '北海道')
-  await vi.advanceTimersByTimeAsync(200)
-  await flushPromises()
-  await wrapper.get('[role="option"]').trigger('click')
-}
-
-describe('generation submission', () => {
-  afterEach(() => vi.useRealTimers())
-
-  it.each([
-    ['district', { district_id: '01101' }],
-    ['prefecture', { prefecture_id: '01' }],
-  ])(
-    'should submit the selected template and %s and show completion after returning to the tab',
-    async (areaType, area) => {
-      // Open generation tools with a dataset that will finish while the tab is hidden.
-      vi.useFakeTimers()
-      const request = respondToGeneration(201, () =>
-        Response.json({ id: generationId, status: 'succeeded' }),
-      )
-
+  it.each(['district', 'prefecture'])(
+    'should submit valid inputs for the selected %s',
+    async (areaType) => {
+      // Open the form and enter a valid draft.
       const wrapper = render()
-      await flushPromises()
+      await enterInputs(wrapper, areaType)
 
-      // Verify that generation is unavailable without the required inputs.
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+      // Verify that valid inputs allow generation.
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
 
-      // Choose a template without selecting an area or entering a name.
-      await wrapper.get('select').setValue(template.id)
-
-      // Verify that choosing only a template is insufficient.
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
-
-      // Enter the dataset name and select the generation area.
-      await selectGenerationInputs(wrapper, areaType)
-
-      // Verify that the completed inputs allow generation.
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false)
-
-      // Submit the dataset and wait for its initial progress.
+      // Submit the draft.
       await wrapper.get('form').trigger('submit')
-      await flushPromises()
 
-      // Verify that the submitted dataset uses the entered name, template, and selected area.
-      const post = request.mock.calls.find(([, init]) => init?.method === 'POST')!
-      expect(JSON.parse(post[1]!.body as string)).toEqual({
+      // Verify that the selected resource IDs and name are submitted.
+      expect(generationQuery.createGeneration).toHaveBeenCalledExactlyOnceWith({
         name: '生成データ',
-        template_id: template.id,
-        ...area,
+        templateId: template.id,
+        ...(areaType === 'district'
+          ? { districtId: district.code }
+          : { prefectureId: prefecture.code }),
       })
+    },
+  )
 
-      // Verify that generation progress locks further submissions and editing.
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
-      expect(wrapper.get<HTMLSelectElement>('select').element.disabled).toBe(true)
-      expect(wrapper.get<HTMLFieldSetElement>('fieldset').element.disabled).toBe(true)
-      expect(wrapper.get<HTMLInputElement>('input[role="combobox"]').element.disabled).toBe(true)
-      expect(wrapper.get('[role="status"]').text()).toBe('Waiting for generation…')
+  it('should emit generationComplete once with the submitted area and spatial files', async () => {
+    // Submit a dataset using the current template definition.
+    const wrapper = render()
+    await enterInputs(wrapper)
+    await wrapper.get('form').trigger('submit')
 
-      // Leave the generation tab and wait for work to finish while it is hidden.
-      await wrapper.setProps({ active: false })
-      await vi.advanceTimersByTimeAsync(10_000)
+    // Remove the template while the query reports successful completion in a hidden tab.
+    await wrapper.setProps({ active: false })
+    templateQuery.templates.value = []
+    generationQuery.generation.value = { id: 'first', status: 'succeeded' }
+    await nextTick()
 
-      // Verify that generationComplete is emitted before returning to the tab.
-      expect(wrapper.emitted('generationComplete')).toHaveLength(1)
+    // Verify that generationComplete uses the submitted snapshot rather than the refreshed template list.
+    expect(wrapper.emitted('generationComplete')).toEqual([
+      [{ generationId: 'first', name: '生成データ', area: district, files: ['管路.csv'] }],
+    ])
 
-      // Return to the generation tab.
-      await wrapper.setProps({ active: true })
-      await flushPromises()
+    // Receive the same completed generation again.
+    generationQuery.generation.value = { id: 'first', status: 'succeeded' }
+    await nextTick()
 
-      // Verify that generation finished while away and the form is available again.
-      expect(wrapper.get('[role="status"]').text()).toBe('Generation complete.')
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false)
+    // Verify that completion is not published twice.
+    expect(wrapper.emitted('generationComplete')).toHaveLength(1)
+  })
+
+  it.each(['queued', 'failed'] as const)(
+    'should not emit generationComplete for a %s result',
+    async (status) => {
+      // Submit a dataset with valid inputs.
+      const wrapper = render()
+      await enterInputs(wrapper)
+      await wrapper.get('form').trigger('submit')
+
+      // Receive an unfinished or failed generation from the query.
+      generationQuery.generation.value = { id: 'first', status }
+      await nextTick()
+
+      // Verify that no successful replacement is emitted.
+      expect(wrapper.emitted('generationComplete')).toBeUndefined()
     },
   )
 
   it.each([
-    [
-      'succeeded',
-      () => Response.json({ id: generationId, status: 'succeeded' }),
-      'Generation complete.',
-      'status',
-      false,
-    ],
-    [
-      'failed',
-      () =>
-        Response.json({ id: generationId, status: 'failed', failure_reason: 'Queue unavailable' }),
-      'Generation failed. Queue unavailable',
-      'alert',
-      false,
-    ],
-    [
-      'not found',
-      () => new Response(null, { status: 404 }),
-      'The generation could not be found.',
-      'alert',
-      false,
-    ],
-    [
-      'temporarily unavailable',
-      () => new Response(null, { status: 503 }),
-      'Could not check the status. Retrying automatically…',
-      'alert',
-      true,
-    ],
-    [
-      'generating',
-      () => Response.json({ id: generationId, status: 'generating' }),
-      'Generating dataset…',
-      'status',
-      true,
-    ],
-  ] as const)(
-    'should show %s feedback and update only an unfinished generation',
-    async (_, response, message, role, busy) => {
-      // Open generation tools with the prepared generation outcome.
-      vi.useFakeTimers()
-      const request = respondToGeneration(201, response)
-      const wrapper = render()
-
-      // Fill in the required inputs, submit, and wait for a progress update.
-      await selectGenerationInputs(wrapper, 'prefecture')
-      await wrapper.get('form').trigger('submit')
-      await flushPromises()
-      await vi.advanceTimersByTimeAsync(10_000)
-
-      // Verify the feedback, submission availability, and generationComplete payload for this outcome.
-      expect(wrapper.get(`[role="${role}"]`).text()).toBe(message)
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(busy)
-      expect(wrapper.emitted('generationComplete') ?? []).toEqual(
-        message === 'Generation complete.'
-          ? [[{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }]]
-          : [],
-      )
-
-      // Let the server finish any generation that is still running or retrying.
-      request.mockImplementation(async () =>
-        Response.json({ id: generationId, status: 'succeeded' }),
-      )
-      await vi.advanceTimersByTimeAsync(30_000)
-
-      // Verify that unfinished work completes and emits generationComplete once, while terminal results stay unchanged.
-      expect(wrapper.get(`[role="${busy ? 'status' : role}"]`).text()).toBe(
-        busy ? 'Generation complete.' : message,
-      )
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false)
-      expect(wrapper.emitted('generationComplete') ?? []).toEqual(
-        busy || message === 'Generation complete.'
-          ? [[{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }]]
-          : [],
-      )
-    },
-  )
-
-  it('should keep the submitted file list when the template is refreshed during generation', async () => {
-    // Open generation tools and submit a dataset using the available template.
-    vi.useFakeTimers()
-    const request = respondToGeneration(201, () =>
-      Response.json({ id: generationId, status: 'succeeded' }),
-    )
+    ['queued', false, 'Waiting for generation…'],
+    ['generating', false, 'Generating dataset…'],
+    ['succeeded', false, 'Generation complete.'],
+    ['failed', true, 'Generation failed. Queue unavailable'],
+    ['notFound', true, 'The generation could not be found.'],
+    ['statusUnavailable', true, 'Could not check the status. Retrying automatically…'],
+  ] as const)('should show %s feedback from the generation state', (status, error, message) => {
+    // Open the form with generation state supplied by its query.
+    generationQuery.generationStatus.value = status
+    generationQuery.isGenerationError.value = error
+    generationQuery.generationFailureReason.value = 'Queue unavailable'
     const wrapper = render()
-    await selectGenerationInputs(wrapper, 'prefecture')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
 
-    // Remove the template on the server and revisit the generation tab while work is running.
-    request.mockImplementation(async (url) => {
-      if (String(url).startsWith('/api/templates/')) return Response.json([])
-      if (String(url).startsWith('/api/prefectures/')) return Response.json([prefecture])
-      return Response.json({ id: generationId, status: 'succeeded' })
-    })
-    await wrapper.setProps({ active: false })
-    await wrapper.setProps({ active: true })
-    await flushPromises()
-
-    // Verify that the removed template is no longer selected.
-    expect(wrapper.get('select').element.value).toBe('')
-
-    // Wait for generation to finish.
-    await vi.advanceTimersByTimeAsync(10_000)
-
-    // Verify that generationComplete is emitted with the files from the submitted template.
-    expect(wrapper.emitted('generationComplete')).toEqual([
-      [{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }],
-    ])
+    // Verify the form's progress or failure feedback.
+    expect(wrapper.get(`[role="${error ? 'alert' : 'status'}"]`).text()).toBe(message)
   })
 
-  it('should keep the last published result while another generation queues or fails', async () => {
-    // Submit a dataset and wait for generation to finish.
-    vi.useFakeTimers()
-    const request = respondToGeneration(201, () =>
-      Response.json({ id: generationId, status: 'succeeded' }),
-    )
+  it('should prevent generation while existing work is busy', async () => {
+    // Enter a valid draft before existing work becomes busy.
     const wrapper = render()
-    await selectGenerationInputs(wrapper, 'prefecture')
+    await enterInputs(wrapper)
+    generationQuery.isGenerationBusy.value = true
+    await nextTick()
+
+    // Attempt another submission while generation is busy.
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    await vi.advanceTimersByTimeAsync(10_000)
 
-    // Verify that generationComplete is emitted with the first successful dataset.
-    const published = [
-      [{ generationId, name: '生成データ', area: prefecture, files: ['管路.csv'] }],
-    ]
-    expect(wrapper.emitted('generationComplete')).toEqual(published)
-
-    // Submit another generation that queues and then fails.
-    const nextId = '64fa4d36-c9da-418a-9725-f3608c27964d'
-    request.mockImplementation(async (_, init) =>
-      Response.json({
-        id: nextId,
-        status: init?.method === 'POST' ? 'queued' : 'failed',
-      }),
-    )
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    // Verify that progress is shown without emitting a replacement generationComplete result.
-    expect(wrapper.get('[role="status"]').text()).toBe('Waiting for generation…')
-    expect(wrapper.emitted('generationComplete')).toEqual(published)
-
-    // Wait for the new generation to fail.
-    await vi.advanceTimersByTimeAsync(10_000)
-
-    // Verify that failure is explained without replacing the last successful dataset.
-    expect(wrapper.get('[role="alert"]').text()).toBe('Generation failed.')
-    expect(wrapper.emitted('generationComplete')).toEqual(published)
-  })
-
-  it('should allow submitting again after creation fails', async () => {
-    // Open generation tools and submit while the server is unavailable.
-    vi.useFakeTimers()
-    const request = respondToGeneration(503)
-    const wrapper = render()
-    await selectGenerationInputs(wrapper, 'prefecture')
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    // Verify that the creation error is explained and retry is available.
-    expect(wrapper.get('[role="alert"]').text()).toContain('Could not start generation.')
-    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(false)
-
-    // Retry after the server becomes available.
-    request.mockResolvedValueOnce(
-      Response.json({ id: generationId, status: 'queued' }, { status: 201 }),
-    )
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-
-    // Verify that the error is replaced by progress and another submission is blocked.
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-    expect(wrapper.get('[role="status"]').text()).toBe('Waiting for generation…')
-    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+    // Verify that the form blocks submission and disables its own input controls.
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('input.text-input').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
+    expect(generationQuery.createGeneration).not.toHaveBeenCalled()
   })
 
   it.each(['', '   ', 'a/b', 'name.', 'CON', 'a'.repeat(101), 'あ'.repeat(81)])(
-    'should prevent generation and explain an invalid dataset name: %j',
+    'should reject an invalid dataset name: %j',
     async (name) => {
-      // Open generation tools and fill in valid generation inputs.
-      vi.useFakeTimers()
-      respondToGeneration()
+      // Enter otherwise valid generation inputs.
       const wrapper = render()
-      await selectGenerationInputs(wrapper, 'prefecture')
+      await enterInputs(wrapper)
 
-      // Replace the dataset name with the invalid value and leave the field.
+      // Enter an invalid name and leave the field.
       await wrapper.get('input.text-input').setValue(name)
       await wrapper.get('input.text-input').trigger('blur')
 
-      // Verify that generation is unavailable and the name field is marked invalid with an explanation.
-      expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+      // Verify that the field explains its error and generation is unavailable.
       expect(wrapper.get('[role="alert"]').text()).not.toBe('')
       expect(wrapper.get('input.text-input').attributes('aria-invalid')).toBe('true')
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     },
   )
 
-  it('should require selecting a new area after changing the area type', async () => {
-    // Open generation tools and select a district for generation.
-    vi.useFakeTimers()
-    respondToGeneration()
+  it('should emit areaChange for selection and clear it when the area type changes', async () => {
+    // Enter generation inputs with a selected district.
     const wrapper = render()
-    await selectGenerationInputs(wrapper, 'district')
+    await enterInputs(wrapper)
 
-    // Switch from district generation to prefecture generation.
+    // Change the area type to prefecture.
     await wrapper.get('input[value="prefecture"]').setValue(true)
 
-    // Verify that generation requires a new area selection.
-    expect(wrapper.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true)
+    // Verify that areaChange reports the district and then clears it, requiring another selection.
+    expect(wrapper.emitted('areaChange')).toEqual([[district], [null]])
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('should emit areaChange when a selected district is cleared', async () => {
+    // Enter a valid draft with a selected district.
+    const wrapper = render()
+    await enterInputs(wrapper)
+
+    // Receive a cleared selection from district search.
+    wrapper.getComponent(DistrictSearch).vm.$emit('clearSelection')
+    await nextTick()
+
+    // Verify that areaChange clears the area and prevents generation.
+    expect(wrapper.emitted('areaChange')?.at(-1)).toEqual([null])
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 })

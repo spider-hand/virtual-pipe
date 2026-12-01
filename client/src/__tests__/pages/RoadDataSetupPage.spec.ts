@@ -1,49 +1,64 @@
-import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount, RouterLinkStub } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref, shallowRef } from 'vue'
 
 import RoadDataSetupPage from '@/pages/RoadDataSetupPage.vue'
 import { createTestPlugins } from '@/__tests__/testSetup'
+import type { RoadData, RoadDataRegionEnum } from '@/services'
 
-const coverage = {
+const { useRoadDataQuery } = vi.hoisted(() => ({
+  useRoadDataQuery: vi.fn<() => ReturnType<typeof createRoadDataQuery>>(),
+}))
+
+vi.mock('@/composables/useRoadDataQuery', () => ({ useRoadDataQuery }))
+
+const coverage: RoadData = {
   regions: ['kanto', 'shikoku', 'tohoku'],
-  cached_regions: ['kanto', 'shikoku'],
-  has_roads: true,
-  active_region: 'kanto',
+  cachedRegions: ['kanto', 'shikoku'],
+  hasRoads: true,
+  activeRegion: 'kanto',
+  setup: null,
 }
 
-const job = { id: 1, region: 'shikoku', failure: null }
+const createRoadDataQuery = () => ({
+  roadData: shallowRef<RoadData>(coverage),
+  isRoadDataError: ref(false),
+  createRoadDataSetup: vi.fn<(region: RoadDataRegionEnum) => void>(),
+  isRoadDataSetupPending: ref(false),
+  roadDataSetupError: ref<string>(),
+  isRoadDataSetupActive: ref(false),
+  isRoadDataSetupBusy: ref(false),
+})
 
-const mountPage = () =>
-  mount(RoadDataSetupPage, {
+let query: ReturnType<typeof createRoadDataQuery>
+
+const wrappers: ReturnType<typeof mount>[] = []
+
+const render = () => {
+  const wrapper = mount(RoadDataSetupPage, {
     global: { plugins: createTestPlugins(), stubs: { RouterLink: RouterLinkStub } },
   })
 
-enableAutoUnmount(afterEach)
+  wrappers.push(wrapper)
+  return wrapper
+}
+
+beforeEach(() => {
+  query = createRoadDataQuery()
+  useRoadDataQuery.mockReturnValue(query)
+})
+
+afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()))
 
 describe('RoadDataSetupPage', () => {
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.unstubAllGlobals()
-  })
+  it('should render the default state', () => {
+    // Open setup without active road data.
+    query.roadData.value = { ...coverage, hasRoads: false, activeRegion: null }
+    const wrapper = render()
 
-  it('should render the default state', async () => {
-    // Open road data setup with no active road data.
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValue(
-          Response.json({ ...coverage, has_roads: false, active_region: null, setup: null }),
-        ),
-    )
-
-    const wrapper = mountPage()
-    await flushPromises()
-
-    // Verify that the empty state has no region selected and setup is unavailable.
+    // Verify that the page explains the empty state and requires a region before submission.
     expect(wrapper.text()).toContain('No road data is active.')
-    expect(wrapper.get('select').element.value).toBe('')
-    expect(wrapper.get('button[type="submit"]').element).toHaveProperty('disabled', true)
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   })
 
   it.each([
@@ -51,132 +66,96 @@ describe('RoadDataSetupPage', () => {
     { region: 'shikoku', label: 'Activate', disabled: false },
     { region: 'tohoku', label: 'Download and activate', disabled: false },
   ])('should show $label when selecting $region', async ({ region, label, disabled }) => {
-    // Open road data setup with active, cached, and downloadable regions.
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValue(Response.json({ ...coverage, setup: null })),
-    )
+    // Open setup with active, cached, and downloadable regions supplied by its query.
+    const wrapper = render()
 
-    const wrapper = mountPage()
-    await flushPromises()
-
-    // Select the region whose activation state is being checked.
+    // Select a region.
     await wrapper.get('select').setValue(region)
 
-    // Verify that the action label and availability match the selected region.
-    const button = wrapper.get('button[type="submit"]')
+    // Verify that the page chooses the appropriate action and availability.
+    const button = wrapper.get<HTMLButtonElement>('button[type="submit"]')
     expect(button.text()).toBe(label)
-    expect(button.element).toHaveProperty('disabled', disabled)
+    expect(button.element.disabled).toBe(disabled)
   })
 
-  it('should refresh the active region after a setup conflict', async () => {
-    // Open setup while another request is about to activate Shikoku.
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValueOnce(Response.json({ ...coverage, setup: null }))
-        .mockResolvedValueOnce(new Response(null, { status: 409 }))
-        .mockResolvedValueOnce(
-          Response.json({ ...coverage, active_region: 'shikoku', setup: null }),
-        ),
-    )
+  it('should request setup for the selected region', async () => {
+    // Open setup with road coverage available.
+    const wrapper = render()
 
-    const wrapper = mountPage()
-    await flushPromises()
-
-    // Select Shikoku and submit its setup request.
+    // Choose Shikoku and submit setup.
     await wrapper.get('select').setValue('shikoku')
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
 
-    // Verify that Shikoku is now the active region.
+    // Verify that the selected region is delegated to the query.
+    expect(query.createRoadDataSetup).toHaveBeenCalledExactlyOnceWith('shikoku')
+  })
+
+  it('should prevent another setup submission while work is busy', async () => {
+    // Select a region before setup becomes busy.
+    const wrapper = render()
+    await wrapper.get('select').setValue('shikoku')
+    query.isRoadDataSetupBusy.value = true
+    query.isRoadDataSetupPending.value = true
+    await nextTick()
+
+    // Attempt another setup submission.
+    await wrapper.get('form').trigger('submit')
+
+    // Verify that the page disables submission and explains the pending work.
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.setup-status').text()).toBe('Starting road data setup…')
+    expect(query.createRoadDataSetup).not.toHaveBeenCalled()
+  })
+
+  it('should update coverage and progress when the query reports import completion', async () => {
+    // Open setup with an active import supplied by its query.
+    query.roadData.value = {
+      ...coverage,
+      setup: { id: 1, region: 'shikoku', status: 'importing', failure: null },
+    }
+    query.isRoadDataSetupActive.value = true
+    query.isRoadDataSetupBusy.value = true
+    const wrapper = render()
+
+    // Verify that the page distinguishes current coverage from the importing region.
+    expect(wrapper.text()).toContain('Active region: Kanto')
+    expect(wrapper.get('.setup-status').text()).toBe('Importing roads for Shikoku…')
+
+    // Supply completed coverage from the query boundary.
+    query.roadData.value = {
+      ...coverage,
+      activeRegion: 'shikoku',
+      setup: { id: 1, region: 'shikoku', status: 'succeeded', failure: null },
+    }
+    query.isRoadDataSetupActive.value = false
+    query.isRoadDataSetupBusy.value = false
+    await nextTick()
+
+    // Verify the updated coverage and completed progress display.
     expect(wrapper.text()).toContain('Active region: Shikoku')
+    expect(wrapper.get('.setup-status').text()).toBe('')
     expect(wrapper.get('button[type="submit"]').text()).toBe('Already active')
-    expect(wrapper.text()).not.toContain('already in progress')
   })
 
-  it('should start setup for the selected region and prevent another submission', async () => {
-    // Prepare coverage for starting setup in the selected region.
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(Response.json({ ...coverage, setup: null }))
-      .mockResolvedValueOnce(Response.json({ ...job, status: 'queued' }, { status: 202 }))
+  it('should show the failed region and allow retrying it', async () => {
+    // Open setup with an import failure supplied by the query.
+    query.roadData.value = {
+      ...coverage,
+      setup: { id: 1, region: 'shikoku', status: 'failed', failure: 'import' },
+    }
+    const wrapper = render()
 
-    vi.stubGlobal('fetch', fetch)
+    // Verify the page's failure feedback and retry action.
+    expect(wrapper.text()).toContain('Active region: Kanto')
+    expect(wrapper.get('.setup-status').text()).toBe(
+      'Could not import roads for Shikoku. Try again.',
+    )
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
 
-    const wrapper = mountPage()
-    await flushPromises()
-
-    // Select Shikoku and submit its setup request.
-    await wrapper.get('select').setValue('shikoku')
+    // Retry setup using the failed region restored by the page.
     await wrapper.get('form').trigger('submit')
-    await flushPromises()
 
-    // Verify that setup uses the selected region and progress prevents another submission.
-    const submission = fetch.mock.calls.find(([, init]) => init?.method === 'POST')!
-
-    expect(JSON.parse(submission[1]!.body as string)).toEqual({ region: 'shikoku' })
-    expect(wrapper.text()).toContain('Waiting to prepare roads for Shikoku')
-    expect(wrapper.get('button[type="submit"]').element).toHaveProperty('disabled', true)
-  })
-
-  it('should resume progress on entry and update coverage when import finishes', async () => {
-    // Prepare an ongoing import that will finish on the next progress update.
-    vi.useFakeTimers()
-
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn<typeof globalThis.fetch>()
-        .mockResolvedValueOnce(
-          Response.json({ ...coverage, setup: { ...job, status: 'importing' } }),
-        )
-        .mockResolvedValueOnce(
-          Response.json({
-            ...coverage,
-            active_region: 'shikoku',
-            setup: { ...job, status: 'succeeded' },
-          }),
-        ),
-    )
-
-    const wrapper = mountPage()
-    await vi.advanceTimersByTimeAsync(0)
-
-    // Verify that Kanto remains active while Shikoku is importing.
-    expect(wrapper.text()).toContain('Active region: Kanto')
-    expect(wrapper.text()).toContain('Importing roads for Shikoku')
-
-    // Wait for the ongoing import to finish.
-    await vi.advanceTimersByTimeAsync(2_001)
-
-    // Verify that Shikoku is now the active region.
-    expect(wrapper.text()).toContain('Active region: Shikoku')
-    expect(wrapper.text()).not.toContain('Importing roads for Shikoku')
-  })
-
-  it('should show the failed region and allow a retry', async () => {
-    // Open road data setup after importing Shikoku has failed.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-        Response.json({
-          ...coverage,
-          setup: { ...job, status: 'failed', failure: 'import' },
-        }),
-      ),
-    )
-
-    const wrapper = mountPage()
-    await flushPromises()
-
-    // Verify that the failure names Shikoku, preserves Kanto as active, and allows retrying Shikoku.
-    expect(wrapper.text()).toContain('Active region: Kanto')
-    expect(wrapper.text()).toContain('Could not import roads for Shikoku. Try again.')
-    expect(wrapper.get('select').element.value).toBe('shikoku')
-    expect(wrapper.get('button[type="submit"]').element).toHaveProperty('disabled', false)
+    // Verify that retry targets the failed region.
+    expect(query.createRoadDataSetup).toHaveBeenCalledExactlyOnceWith('shikoku')
   })
 })

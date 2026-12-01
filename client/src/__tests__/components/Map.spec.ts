@@ -13,11 +13,16 @@ const mocks = vi.hoisted(() => ({
   removeSource: vi.fn<(id: string) => void>(),
   setFilter: vi.fn<(id: string, filter: FilterSpecification) => void>(),
   fitBounds: vi.fn<() => void>(),
+  setData: vi.fn<(data: unknown) => void>(),
 }))
 
 vi.mock('maplibre-gl', () => ({
   Map: class {
-    getSource = (id: string) => (id === 'entities' && mocks.hasEntities ? {} : undefined)
+    getSource = (id: string) => {
+      if (id === 'district-bounds') return { setData: mocks.setData }
+
+      return id === 'entities' && mocks.hasEntities ? {} : undefined
+    }
     addSource = (id: string, source: SourceSpecification) => {
       mocks.hasEntities = true
       mocks.addSource(id, source)
@@ -159,5 +164,52 @@ describe('generated entity map', () => {
       type: 'vector',
       tiles: [`${window.location.origin}/tiles/entities/{z}/{x}/{y}?generation_id=second`],
     })
+  })
+})
+
+describe('selected area map', () => {
+  it.each([true, false])(
+    'should frame the selected area with boundary visibility %s',
+    async (showAreaBoundary) => {
+      // Open the map before an area is selected.
+      wrapper = render()
+      const bounds = [139.5, 35.4, 139.7, 35.5]
+
+      // Select an area and finish loading the map style.
+      await wrapper.setProps({ areaBounds: bounds, showAreaBoundary })
+      mocks.loaded!()
+
+      // Verify that the map frames the area and draws its boundary only when requested.
+      expect(mocks.fitBounds).toHaveBeenLastCalledWith(bounds, { padding: 48 })
+      expect(mocks.setData).toHaveBeenLastCalledWith(
+        showAreaBoundary
+          ? {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [139.5, 35.4],
+                  [139.7, 35.4],
+                  [139.7, 35.5],
+                  [139.5, 35.5],
+                  [139.5, 35.4],
+                ],
+              ],
+            }
+          : { type: 'FeatureCollection', features: [] },
+      )
+    },
+  )
+
+  it('should remove the area boundary when the selection is cleared', async () => {
+    // Open the map and display an area boundary.
+    wrapper = render()
+    await wrapper.setProps({ areaBounds: [139.5, 35.4, 139.7, 35.5] })
+
+    // Clear the area selection.
+    await wrapper.setProps({ areaBounds: null })
+
+    // Verify that the boundary is removed without another map movement.
+    expect(mocks.setData).toHaveBeenLastCalledWith({ type: 'FeatureCollection', features: [] })
+    expect(mocks.fitBounds).toHaveBeenCalledTimes(1)
   })
 })

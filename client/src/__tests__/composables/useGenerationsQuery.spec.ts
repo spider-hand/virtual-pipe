@@ -1,7 +1,7 @@
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, effectScope } from 'vue'
+import { createApp, effectScope, ref } from 'vue'
 
 import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import { createQueryClient } from '@/queryClient'
@@ -271,5 +271,220 @@ describe('generation export', () => {
     resolve(new Response(new Blob(['zip'])))
     await exporting
     expect(createObjectURL).not.toHaveBeenCalled()
+  })
+})
+
+describe('generation list', () => {
+  let scope: ReturnType<typeof effectScope>
+
+  afterEach(() => {
+    scope.stop()
+    vi.unstubAllGlobals()
+  })
+
+  it('should expose a failed dataset list and replace it after retry succeeds', async () => {
+    // Prepare a failed list request followed by an available dataset.
+    const datasets = [
+      {
+        id,
+        name: 'Dataset',
+        created_at: '2026-11-30T12:00:00Z',
+        district_id: '13101',
+        prefecture_id: '',
+        area: null,
+        files: ['pipes.csv'],
+      },
+    ]
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(datasets))
+    vi.stubGlobal('fetch', request)
+    scope = effectScope()
+    const app = createApp({}).use(VueQueryPlugin, { queryClient: createQueryClient() })
+    const query = app.runWithContext(() => scope.run(() => useGenerationsQuery({ active: true }))!)
+
+    // Allow the initial list request to fail.
+    await flushPromises()
+
+    // Verify that the list failure is exposed without an available dataset.
+    expect(query.isGenerationsError.value).toBe(true)
+    expect(query.generations.value).toEqual([])
+
+    // Retry the dataset list request.
+    await query.loadGenerations()
+    await flushPromises()
+
+    // Verify that the recovered list is available and its error is cleared.
+    expect(query.isGenerationsError.value).toBe(false)
+    expect(query.generations.value.map(({ id, name }) => ({ id, name }))).toEqual([
+      { id, name: 'Dataset' },
+    ])
+  })
+})
+
+describe('generation preview', () => {
+  let scope: ReturnType<typeof effectScope>
+
+  let query: ReturnType<typeof useGenerationsQuery>
+
+  const generationId = ref('')
+
+  const active = ref(false)
+
+  let request: ReturnType<typeof vi.fn<typeof fetch>>
+
+  const sample = (value: string) => ({
+    files: [
+      { filename: 'pipes.csv', columns: [{ name: 'id', value_type: 'string' }], rows: [[value]] },
+      {
+        filename: 'details.csv',
+        columns: [{ name: 'note', value_type: 'string' }],
+        rows: [[null], ['']],
+      },
+    ],
+  })
+
+  beforeEach(() => {
+    generationId.value = ''
+    active.value = false
+    request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(sample('001')))
+    vi.stubGlobal('fetch', request)
+    scope = effectScope()
+    const app = createApp({}).use(VueQueryPlugin, { queryClient: createQueryClient() })
+    query = app.runWithContext(() =>
+      scope.run(() => useGenerationsQuery({ preview: { generationId, active } }))!,
+    )
+  })
+
+  afterEach(() => {
+    scope.stop()
+    vi.unstubAllGlobals()
+  })
+
+  it('should fetch every output sample only when its dataset preview becomes active', async () => {
+    // Select a dataset while preview tools are inactive.
+    generationId.value = id
+    await flushPromises()
+
+    // Verify that inactive tools do not request preview or list data.
+    expect(request).not.toHaveBeenCalled()
+
+    // Activate the selected dataset preview.
+    active.value = true
+    await flushPromises()
+
+    // Verify that one preview request returns all files, typed columns, null, and empty text without loading the list.
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      `/api/generations/${id}/preview/`,
+      expect.objectContaining({ method: 'GET', cache: 'no-store' }),
+    )
+    expect(query.generationPreview.value).toEqual({
+      files: [
+        { filename: 'pipes.csv', columns: [{ name: 'id', valueType: 'string' }], rows: [['001']] },
+        {
+          filename: 'details.csv',
+          columns: [{ name: 'note', valueType: 'string' }],
+          rows: [[null], ['']],
+        },
+      ],
+    })
+  })
+
+  it('should avoid requesting a preview when no dataset is selected', async () => {
+    // Activate preview tools without selecting a dataset.
+    active.value = true
+    await flushPromises()
+
+    // Verify that no request is sent for a missing dataset ID.
+    expect(request).not.toHaveBeenCalled()
+    expect(query.generationPreview.value).toBeUndefined()
+  })
+
+  it('should reuse completed samples when revisiting datasets or reopening preview tools', async () => {
+    // Load the first dataset sample.
+    request.mockImplementation(async (url) =>
+      Response.json(sample(String(url).includes('/second/') ? 'Second' : 'First')),
+    )
+    generationId.value = 'first'
+    active.value = true
+    await flushPromises()
+
+    // Visit another dataset and return to the first one after reopening preview tools.
+    generationId.value = 'second'
+    await flushPromises()
+    generationId.value = 'first'
+    active.value = false
+    await flushPromises()
+    active.value = true
+    await flushPromises()
+
+    // Verify that each dataset was requested only once and the first sample was restored.
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(query.generationPreview.value?.files[0]?.rows).toEqual([['First']])
+  })
+
+  it('should keep an earlier response from replacing the selected dataset sample', async () => {
+    // Hold the first dataset request pending while another dataset sample is available.
+    let resolve!: (response: Response) => void
+    request.mockImplementation(async (url) =>
+      String(url).includes('/first/')
+        ? new Promise((accept) => {
+            resolve = accept
+          })
+        : Response.json(sample('Second')),
+    )
+    generationId.value = 'first'
+    active.value = true
+    await flushPromises()
+
+    // Select another dataset and then complete the older response.
+    generationId.value = 'second'
+    await flushPromises()
+    resolve(Response.json(sample('First')))
+    await flushPromises()
+
+    // Verify that the selected dataset sample is retained.
+    expect(query.generationPreview.value?.files[0]?.rows).toEqual([['Second']])
+  })
+
+  it.each([404, 422, 503])(
+    'should expose preview failure and allow retry after HTTP %i',
+    async (status) => {
+      // Request a dataset sample that initially fails.
+      request
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(Response.json(sample('Recovered')))
+      generationId.value = id
+      active.value = true
+      await flushPromises()
+
+      // Verify that the preview error is exposed without sample data.
+      expect(query.isGenerationPreviewError.value).toBe(true)
+      expect(query.generationPreview.value).toBeUndefined()
+
+      // Retry retrieving the sample.
+      await query.loadGenerationPreview()
+      await flushPromises()
+
+      // Verify that the successful sample replaces the error state.
+      expect(query.isGenerationPreviewError.value).toBe(false)
+      expect(query.generationPreview.value?.files[0]?.rows).toEqual([['Recovered']])
+    },
+  )
+
+  it('should abort a pending sample request when its consumer is disposed', async () => {
+    // Start a dataset sample request that remains pending.
+    request.mockImplementation(() => new Promise(() => {}))
+    generationId.value = id
+    active.value = true
+    await flushPromises()
+    const signal = request.mock.calls[0]![1]!.signal
+
+    // Dispose the preview consumer.
+    scope.stop()
+
+    // Verify that the unused request is cancelled.
+    expect(signal?.aborted).toBe(true)
   })
 })

@@ -1,132 +1,150 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, ref } from 'vue'
 
-import { template } from '@/__tests__/fixtures/templates'
 import { createTestPlugins } from '@/__tests__/testSetup'
 import PipeSidebar from '@/components/PipeSidebar.vue'
+import GenerationForm from '@/components/GenerationForm.vue'
+import GenerationExportForm from '@/components/GenerationExportForm.vue'
+
+const result = {
+  generationId: 'first',
+  name: 'First',
+  area: { code: '13101', label: '千代田区', bounds: [139.7, 35.6, 139.8, 35.7] },
+  files: ['pipes.csv'],
+}
+
+const wrappers: ReturnType<typeof mount>[] = []
+
+const render = () => {
+  const wrapper = mount(
+    defineComponent({
+      components: { PipeSidebar },
+      setup: () => ({ open: ref(true), result }),
+      template: '<PipeSidebar v-model:open="open" :generation-result="result" />',
+    }),
+    {
+      global: {
+        plugins: createTestPlugins(),
+        stubs: { TemplateUploadForm: true, GenerationForm: true, GenerationExportForm: true },
+      },
+      attachTo: document.body,
+    },
+  )
+
+  wrappers.push(wrapper)
+  return wrapper
+}
+
+afterEach(() => wrappers.splice(0).forEach((wrapper) => wrapper.unmount()))
 
 describe('PipeSidebar', () => {
-  it('should show templates by default and preserve the upload draft across tabs and reopening', async () => {
-    // Open pipe tools without any saved templates.
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
+  it('should render the default state', () => {
+    // Open pipe tools with their form contents stubbed.
+    const wrapper = render()
 
-    const wrapper = mount(
-      defineComponent({
-        components: { PipeSidebar },
-        setup: () => ({ open: ref(true) }),
-        template: '<PipeSidebar v-model:open="open" />',
-      }),
-      { global: { plugins: createTestPlugins() } },
-    )
+    // Verify that templates are selected and other tools are inactive.
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Template')
+    expect(wrapper.get('[role="tabpanel"][id$="-templates"]').isVisible()).toBe(true)
+    expect(wrapper.get('[role="tabpanel"][id$="-generate"]').isVisible()).toBe(false)
+    expect(wrapper.get('[role="tabpanel"][id$="-export"]').isVisible()).toBe(false)
+  })
 
-    try {
-      const templateTab = wrapper.get('[role="tab"][id$="-templates"]')
-      const input = wrapper.get('[id$="-panel-templates"] input:not([type])')
+  it('should keep the selected tab when pipe tools are closed and reopened', async () => {
+    // Open pipe tools on the template tab.
+    const wrapper = render()
 
-      // Verify that the templates tab is selected initially.
-      expect(templateTab.attributes('aria-selected')).toBe('true')
+    // Select generation tools, then close and reopen the sidebar.
+    await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
+    await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
 
-      // Enter an upload draft, visit another tab, then close and reopen pipe tools.
-      await input.setValue('Sample template')
-      await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
-      await templateTab.trigger('click')
-      await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
-      await wrapper.get('button[aria-label="Open pipe tools"]').trigger('click')
+    // Verify that the sidebar is hidden after closing.
+    expect(wrapper.get('aside').isVisible()).toBe(false)
 
-      // Verify that the upload draft is visible and its name is preserved.
-      expect(input.isVisible()).toBe(true)
-      expect(input.element.value).toBe('Sample template')
-    } finally {
-      wrapper.unmount()
-      vi.unstubAllGlobals()
-    }
+    // Reopen pipe tools.
+    await wrapper.get('button[aria-label="Open pipe tools"]').trigger('click')
+
+    // Verify that the selected tab is restored and its tools are active.
+    expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Generate data')
+    expect(wrapper.get('[role="tabpanel"][id$="-generate"]').isVisible()).toBe(true)
   })
 
   it('should move focus across all tabs and wrap at both ends', async () => {
-    // Open pipe tools without any saved templates.
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json([])))
+    // Open pipe tools with their three tabs available.
+    const wrapper = render()
+    const [templates, generate, exports] = wrapper.findAll<HTMLButtonElement>('[role="tab"]')
 
-    const wrapper = mount(PipeSidebar, {
-      props: { open: true },
-      global: { plugins: createTestPlugins() },
-      attachTo: document.body,
-    })
+    const steps = [
+      [templates!, 'ArrowLeft', exports!],
+      [exports!, 'ArrowRight', templates!],
+      [templates!, 'End', exports!],
+      [exports!, 'ArrowLeft', generate!],
+      [generate!, 'ArrowLeft', templates!],
+      [templates!, 'ArrowRight', generate!],
+      [generate!, 'Home', templates!],
+    ] as const
 
-    try {
-      // Verify that the sidebar offers three tabs.
-      const tabs = wrapper.findAll<HTMLButtonElement>('[role="tab"]')
+    for (const [from, key, to] of steps) {
+      // Navigate to the tab requested by the keyboard shortcut.
+      await from.trigger('keydown', { key })
 
-      expect(tabs).toHaveLength(3)
-
-      // Navigate between tabs with arrow keys, Home, and End, including both wraparound boundaries.
-      const [templates, generate, exports] = tabs
-
-      const steps = [
-        [templates!, 'ArrowLeft', exports!],
-        [exports!, 'ArrowRight', templates!],
-        [templates!, 'End', exports!],
-        [exports!, 'ArrowLeft', generate!],
-        [generate!, 'ArrowLeft', templates!],
-        [templates!, 'ArrowRight', generate!],
-        [generate!, 'Home', templates!],
-      ] as const
-
-      for (const [from, key, to] of steps) {
-        // Move to the tab requested by the keyboard shortcut.
-        await from.trigger('keydown', { key })
-
-        // Verify that the destination tab is selected and receives focus.
-        expect(to.attributes('aria-selected')).toBe('true')
-        expect(document.activeElement).toBe(to.element)
-      }
-    } finally {
-      wrapper.unmount()
-      vi.unstubAllGlobals()
+      // Verify that the destination tab is selected and receives focus.
+      expect(to.attributes('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(to.element)
     }
   })
 
-  it('should keep the selected template across tabs and sidebar reopening', async () => {
-    // Open pipe tools with a saved template available for generation.
-    const request = vi
-      .fn<typeof fetch>()
-      .mockImplementation(async (url) =>
-        Response.json(String(url).includes('templates') ? [template] : []),
-      )
-    vi.stubGlobal('fetch', request)
+  it('should emit areaChange for the saved draft on generation and the selected dataset on export', async () => {
+    // Open pipe tools with a selected dataset.
+    const wrapper = render()
+    const draftArea = { code: '14', label: '神奈川県', bounds: [139, 35, 140, 36] }
 
-    const wrapper = mount(
-      defineComponent({
-        components: { PipeSidebar },
-        setup: () => ({ open: ref(true) }),
-        template: '<PipeSidebar v-model:open="open" />',
-      }),
-      { global: { plugins: createTestPlugins() } },
-    )
+    // Receive an area choice from inactive generation tools.
+    wrapper.getComponent(GenerationForm).vm.$emit('areaChange', draftArea)
 
-    try {
-      const generate = wrapper.get('[role="tab"][id$="-generate"]')
-      const panel = wrapper.get('[role="tabpanel"][id$="-generate"]')
+    // Verify that areaChange is not emitted by inactive generation tools.
+    expect(wrapper.getComponent(PipeSidebar).emitted('areaChange')).toBeUndefined()
 
-      // Visit the generation tab and wait for its templates to load.
-      await generate.trigger('click')
-      await flushPromises()
+    // Visit generation, export, then generation again.
+    await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
+    await wrapper.get('[role="tab"][id$="-export"]').trigger('click')
+    await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
 
-      // Choose a template, visit another tab, then return and reopen pipe tools.
-      await panel.get('select').setValue(template.id)
-      await wrapper.get('[role="tab"][id$="-templates"]').trigger('click')
-      await generate.trigger('click')
-      await flushPromises()
-      await wrapper.get('button[aria-label="Close pipe tools"]').trigger('click')
-      await wrapper.get('button[aria-label="Open pipe tools"]').trigger('click')
-      await flushPromises()
+    // Verify that areaChange preserves the draft and selects the appropriate boundary mode.
+    expect(wrapper.getComponent(PipeSidebar).emitted('areaChange')).toEqual([
+      [draftArea, true],
+      [result.area, false],
+      [draftArea, true],
+    ])
+  })
 
-      // Verify that the selected template is preserved in the visible generation panel.
-      expect(panel.get('select').element.value).toBe(template.id)
-      expect(panel.isVisible()).toBe(true)
-    } finally {
-      wrapper.unmount()
-      vi.unstubAllGlobals()
-    }
+  it('should emit areaChange when the active generation area changes', async () => {
+    // Open generation tools.
+    const wrapper = render()
+    await wrapper.get('[role="tab"][id$="-generate"]').trigger('click')
+
+    // Receive an area selection and then a cleared selection.
+    wrapper.getComponent(GenerationForm).vm.$emit('areaChange', result.area)
+    wrapper.getComponent(GenerationForm).vm.$emit('areaChange', null)
+
+    // Verify that both choices are forwarded as areaChange with boundary display enabled.
+    expect(wrapper.getComponent(PipeSidebar).emitted('areaChange')?.slice(-2)).toEqual([
+      [result.area, true],
+      [null, true],
+    ])
+  })
+
+  it('should emit generationComplete and export with the received payloads', async () => {
+    // Open the sidebar.
+    const wrapper = render()
+    const sidebar = wrapper.getComponent(PipeSidebar)
+
+    // Receive events from the generation and export forms.
+    wrapper.getComponent(GenerationForm).vm.$emit('generationComplete', result)
+    wrapper.getComponent(GenerationExportForm).vm.$emit('export')
+
+    // Verify the sidebar public event payloads.
+    expect(sidebar.emitted('generationComplete')).toEqual([[result]])
+    expect(sidebar.emitted('export')).toEqual([[]])
   })
 })
