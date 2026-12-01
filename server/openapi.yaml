@@ -130,6 +130,36 @@ paths:
           description: Generation has not succeeded.
         '422':
           description: Saved data cannot be exported.
+  /api/generations/{id}/preview/:
+    get:
+      operationId: getGenerationPreview
+      description: Return all output files with ordered columns and up to five rows
+        in export order. Values are export-formatted text or null; binary values use
+        0x-prefixed hexadecimal.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - generations
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerationPreview'
+          description: ''
+        '404':
+          description: Generation not found.
+        '409':
+          description: Generation has not succeeded.
+        '422':
+          description: Saved data cannot be previewed.
   /api/health/:
     get:
       operationId: getHealth
@@ -405,6 +435,45 @@ components:
       - id
       - name
       - prefecture_id
+    GenerationPreview:
+      type: object
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/GenerationPreviewFile'
+      required:
+      - files
+    GenerationPreviewColumn:
+      type: object
+      properties:
+        name:
+          type: string
+        value_type:
+          type: string
+      required:
+      - name
+      - value_type
+    GenerationPreviewFile:
+      type: object
+      properties:
+        filename:
+          type: string
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/GenerationPreviewColumn'
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+              nullable: true
+      required:
+      - columns
+      - filename
+      - rows
     GenerationStatus:
       type: object
       properties:

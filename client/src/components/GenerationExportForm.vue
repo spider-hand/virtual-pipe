@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, toRef, watch } from 'vue'
+import { toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import FormField from '@/components/FormField.vue'
-import SelectField from '@/components/SelectField.vue'
+import GenerationPreview from '@/components/GenerationPreview.vue'
 import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import type { GenerationMapResult } from '@/types/generationMap'
 
@@ -12,115 +11,61 @@ const { t } = useI18n({ useScope: 'global' })
 const props = defineProps<{
   active: boolean
   generationResult?: GenerationMapResult | null
+  exportPending?: boolean
+  exportError?: string
 }>()
 
-const emit = defineEmits<{ select: [result: GenerationMapResult | null] }>()
+const emit = defineEmits<{ export: [] }>()
 
 const {
-  generations,
-  isGenerationsFetching,
-  isGenerationsError,
-  loadGenerations,
-  exportGeneration,
-  isGenerationExportPending,
-  isGenerationExportError,
-  generationExportError,
-  generationExportId,
-} = useGenerationsQuery(toRef(() => props.active))
-
-const selectGeneration = (id: string) => {
-  const generation = generations.value.find((item) => item.id === id)
-
-  emit(
-    'select',
-    generation
-      ? {
-          generationId: generation.id,
-          name: generation.name,
-          area: generation.area,
-          files: generation.files,
-        }
-      : null,
-  )
-}
-
-const selectedGenerationId = computed({
-  get: () => props.generationResult?.generationId ?? '',
-  set: selectGeneration,
-})
-
-const options = computed(() => [
-  { value: '', label: t('components.GenerationExportForm.selectDataset'), disabled: true },
-  ...generations.value.map((generation) => ({
-    value: generation.id,
-    label: generation.name,
-  })),
-])
-
-watch([() => props.active, generations, isGenerationsFetching, isGenerationsError], () => {
-  if (!props.active || isGenerationsFetching.value || isGenerationsError.value) return
-  if (generations.value.some(({ id }) => id === selectedGenerationId.value)) return
-
-  selectGeneration(generations.value[0]?.id ?? '')
+  generationPreview,
+  isGenerationPreviewFetching,
+  isGenerationPreviewError,
+  loadGenerationPreview,
+} = useGenerationsQuery({
+  preview: {
+    generationId: toRef(() => props.generationResult?.generationId ?? ''),
+    active: toRef(() => props.active),
+  },
 })
 
 const submit = () => {
-  const result = props.generationResult
-
-  if (result) void exportGeneration(result.generationId, result.name)
+  if (props.generationResult && !props.exportPending) emit('export')
 }
 </script>
 
 <template>
   <form class="export-form" @submit.prevent="submit">
-    <FormField :label="t('components.GenerationExportForm.dataset')">
-      <SelectField
-        v-model="selectedGenerationId"
-        :options="options"
-        :disabled="
-          isGenerationExportPending ||
-          isGenerationsFetching ||
-          isGenerationsError ||
-          !generations.length
-        "
-      />
-    </FormField>
-    <p v-if="isGenerationsFetching" role="status">
-      {{ t('components.GenerationExportForm.loading') }}
-    </p>
-    <template v-else-if="isGenerationsError">
-      <p class="error" role="alert">{{ t('components.GenerationExportForm.loadFailed') }}</p>
-      <button type="button" @click="loadGenerations()">
-        {{ t('components.GenerationExportForm.retry') }}
-      </button>
+    <template v-if="generationResult">
+      <h2>{{ generationResult.name }}</h2>
+      <p v-if="isGenerationPreviewFetching" role="status">
+        {{ t('components.GenerationExportForm.loading') }}
+      </p>
+      <template v-else-if="isGenerationPreviewError">
+        <p class="error" role="alert">{{ t('components.GenerationExportForm.loadFailed') }}</p>
+        <button type="button" @click="loadGenerationPreview()">
+          {{ t('components.GenerationExportForm.retry') }}
+        </button>
+      </template>
+      <GenerationPreview v-else-if="generationPreview" :preview="generationPreview" />
     </template>
-    <p v-else-if="!generations.length" role="status">
-      {{ t('components.GenerationExportForm.empty') }}
-    </p>
-    <p v-if="generationResult && !generationResult.area" role="status">
-      {{ t('components.GenerationExportForm.areaUnavailable') }}
-    </p>
+    <p v-else role="status">{{ t('components.GenerationExportForm.empty') }}</p>
     <button
       class="export"
       type="submit"
-      :disabled="!generationResult || isGenerationExportPending"
-      :aria-busy="isGenerationExportPending"
+      :disabled="!generationResult || exportPending"
+      :aria-busy="exportPending"
     >
       {{
         t(
-          isGenerationExportPending
+          exportPending
             ? 'components.GenerationExportForm.exporting'
             : 'components.GenerationExportForm.export',
         )
       }}
     </button>
-    <p
-      v-if="isGenerationExportError && generationExportId === generationResult?.generationId"
-      class="error"
-      role="alert"
-    >
-      {{ t('components.GenerationExportForm.exportFailed') }}
-      {{ generationExportError?.message }}
+    <p v-if="exportError !== undefined" class="error" role="alert">
+      {{ t('components.GenerationExportForm.exportFailed') }} {{ exportError }}
     </p>
   </form>
 </template>
@@ -128,6 +73,8 @@ const submit = () => {
 <style scoped>
 .export-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--space-md);
   padding: var(--space-md);
   font: var(--font-body-sm);
@@ -174,5 +121,12 @@ button:focus-visible {
 button:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--font-title-sm);
 }
 </style>

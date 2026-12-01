@@ -24,6 +24,11 @@ import {
     GenerationListToJSON,
 } from '../models/GenerationList';
 import {
+    type GenerationPreview,
+    GenerationPreviewFromJSON,
+    GenerationPreviewToJSON,
+} from '../models/GenerationPreview';
+import {
     type GenerationStatus,
     GenerationStatusFromJSON,
     GenerationStatusToJSON,
@@ -39,6 +44,13 @@ export interface CreateGenerationRequest {
 export interface ExportGenerationRequest {
     /**
      * Generation identifier.
+     */
+    id: string;
+}
+
+export interface GetGenerationPreviewRequest {
+    /**
+     * 
      */
     id: string;
 }
@@ -140,6 +152,51 @@ export class GenerationsApi extends runtime.BaseAPI {
      */
     async exportGeneration(requestParameters: ExportGenerationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.HttpFile> {
         const response = await this.exportGenerationRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Creates request options for getGenerationPreview without sending the request
+     */
+    async getGenerationPreviewRequestOpts(requestParameters: GetGenerationPreviewRequest): Promise<runtime.RequestOpts> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling getGenerationPreview().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+
+        let urlPath = `/api/generations/{id}/preview/`;
+        urlPath = urlPath.replace('{id}', encodeURIComponent(String(requestParameters['id'])));
+
+        return {
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        };
+    }
+
+    /**
+     * Return all output files with ordered columns and up to five rows in export order. Values are export-formatted text or null; binary values use 0x-prefixed hexadecimal.
+     */
+    async getGenerationPreviewRaw(requestParameters: GetGenerationPreviewRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<GenerationPreview>> {
+        const requestOptions = await this.getGenerationPreviewRequestOpts(requestParameters);
+        const response = await this.request(requestOptions, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => GenerationPreviewFromJSON(jsonValue));
+    }
+
+    /**
+     * Return all output files with ordered columns and up to five rows in export order. Values are export-formatted text or null; binary values use 0x-prefixed hexadecimal.
+     */
+    async getGenerationPreview(requestParameters: GetGenerationPreviewRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<GenerationPreview> {
+        const response = await this.getGenerationPreviewRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

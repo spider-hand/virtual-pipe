@@ -141,7 +141,7 @@ def text_value(value):
     return str(value)
 
 
-def rows_for_file(generation, file, schema):
+def rows_for_file(generation, file, schema, limit=None):
     references = {}
     for column in file.columns:
         if column.value_type != "geometry":
@@ -159,6 +159,9 @@ def rows_for_file(generation, file, schema):
     entities = Entity.objects.filter(
         generation=generation, file=file.filename
     ).order_by("id")
+    if limit is not None:
+        entities = entities[:limit]
+
     for entity in entities.iterator(chunk_size=BATCH_SIZE):
         row = []
         for index, column in enumerate(file.columns):
@@ -207,7 +210,7 @@ def rows_for_file(generation, file, schema):
         yield row
 
 
-def build_generation_archive(generation):
+def files_for_export(generation):
     try:
         files = load_definition(generation.template.definition)
         sources = generation.template.definition["files"]
@@ -232,10 +235,49 @@ def build_generation_archive(generation):
     ):
         raise ExportError("The generation contains files absent from its template.")
 
+    return list(zip(files, sources, strict=True))
+
+
+def build_generation_preview(generation):
+    preview = []
+    for file, source in files_for_export(generation):
+        schema = (
+            export_schema(file, source.get("source_schema"))
+            if source["format"] == "parquet"
+            else None
+        )
+        rows = [
+            [
+                None
+                if value is None
+                else "0x" + value.hex()
+                if isinstance(value, bytes)
+                else text_value(value)
+                for value in row
+            ]
+            for row in rows_for_file(generation, file, schema, limit=5)
+        ]
+        preview.append(
+            {
+                "filename": file.filename,
+                "columns": [
+                    {"name": column.name, "value_type": column.value_type}
+                    for column in file.columns
+                ],
+                "rows": rows,
+            }
+        )
+
+    return {"files": preview}
+
+
+def build_generation_archive(generation):
+    files = files_for_export(generation)
+
     archive = TemporaryFile()
     try:
         with ZipFile(archive, "w", compression=ZIP_DEFLATED, allowZip64=True) as output:
-            for file, source in zip(files, sources, strict=True):
+            for file, source in files:
                 schema = (
                     export_schema(file, source.get("source_schema"))
                     if source["format"] == "parquet"

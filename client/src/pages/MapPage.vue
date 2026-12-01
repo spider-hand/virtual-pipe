@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, shallowRef, useTemplateRef } from 'vue'
+import { onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 
 import Map from '@/components/Map.vue'
+import DatasetSelector from '@/components/DatasetSelector.vue'
+import { useGenerationsQuery } from '@/composables/useGenerationsQuery'
 import EntityLayerControl from '@/components/EntityLayerControl.vue'
 import PipeSidebar from '@/components/PipeSidebar.vue'
 import RoadDataStatus from '@/components/RoadDataStatus.vue'
@@ -25,8 +27,21 @@ const generationResult = shallowRef<GenerationMapResult | null>(null)
 
 const entityLayers = ref<EntityMapLayer[]>([])
 
+const {
+  generations,
+  isGenerationsFetching,
+  isGenerationsError,
+  loadGenerations,
+  exportGeneration,
+  isGenerationExportPending,
+  isGenerationExportError,
+  generationExportError,
+  generationExportId,
+} = useGenerationsQuery({ active: true })
+
 const showGeneration = (result: GenerationMapResult | null) => {
   areaBounds.value = result?.area ? [...result.area.bounds] : null
+  showAreaBoundary.value = false
   if (generationResult.value?.generationId === result?.generationId) return
 
   generationResult.value = result
@@ -35,6 +50,29 @@ const showGeneration = (result: GenerationMapResult | null) => {
     color: ENTITY_COLORS[index % ENTITY_COLORS.length]!,
     visible: true,
   }))
+}
+
+const selectInitialGeneration = () => {
+  const generation = generations.value[0]
+
+  if (generationResult.value || !generation) return
+
+  showGeneration({
+    generationId: generation.id,
+    name: generation.name,
+    area: generation.area,
+    files: generation.files,
+  })
+}
+
+watch(generations, selectInitialGeneration)
+
+onMounted(selectInitialGeneration)
+
+const downloadGeneration = () => {
+  const result = generationResult.value
+
+  if (result) void exportGeneration(result.generationId, result.name)
 }
 
 const getFitPadding = (width: number, height: number) => {
@@ -73,6 +111,15 @@ const selectArea = (area: District | Prefecture | null, showBoundary = true) => 
     <div ref="mapTools" class="map-tools">
       <div ref="topControls" class="top-controls">
         <RoadDataStatus />
+        <DatasetSelector
+          :generations="generations"
+          :generation-result="generationResult"
+          :fetching="isGenerationsFetching"
+          :error="isGenerationsError"
+          :disabled="isGenerationExportPending"
+          @select="showGeneration"
+          @retry="loadGenerations()"
+        />
         <EntityLayerControl v-if="generationResult" v-model="entityLayers" />
       </div>
       <PipeSidebar
@@ -81,7 +128,13 @@ const selectArea = (area: District | Prefecture | null, showBoundary = true) => 
         class="pipe-tools"
         @area-change="selectArea"
         @generation-complete="showGeneration"
-        @generation-select="showGeneration"
+        :export-pending="isGenerationExportPending"
+        :export-error="
+          isGenerationExportError && generationExportId === generationResult?.generationId
+            ? generationExportError?.message
+            : undefined
+        "
+        @export="downloadGeneration"
       />
     </div>
   </div>
@@ -110,6 +163,9 @@ const selectArea = (area: District | Prefecture | null, showBoundary = true) => 
   grid-area: 1 / 2;
   display: grid;
   gap: var(--space-xs);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .top-controls > * {
@@ -130,6 +186,7 @@ const selectArea = (area: District | Prefecture | null, showBoundary = true) => 
     grid-area: 1 / 1;
     justify-self: end;
     width: min(100%, 264px);
+    max-height: 40dvh;
   }
 
   .pipe-tools {

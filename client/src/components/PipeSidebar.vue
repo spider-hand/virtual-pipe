@@ -11,14 +11,18 @@ import type { GenerationMapResult } from '@/types/generationMap'
 
 const { t } = useI18n({ useScope: 'global' })
 
-const props = defineProps<{ generationResult?: GenerationMapResult | null }>()
+const props = defineProps<{
+  generationResult?: GenerationMapResult | null
+  exportPending?: boolean
+  exportError?: string
+}>()
 
 const open = defineModel<boolean>('open', { required: true })
 
 const emit = defineEmits<{
   areaChange: [area: District | Prefecture | null, showBoundary: boolean]
   generationComplete: [result: GenerationMapResult]
-  generationSelect: [result: GenerationMapResult | null]
+  export: []
 }>()
 
 const tabs = ['templates', 'generate', 'export'] as const
@@ -29,11 +33,6 @@ const generationArea = shallowRef<District | Prefecture | null>(null)
 const setGenerationArea = (area: District | Prefecture | null) => {
   generationArea.value = area
   if (activeTab.value === 'generate') emit('areaChange', area, true)
-}
-
-const selectGeneration = (result: GenerationMapResult | null) => {
-  emit('generationSelect', result)
-  if (activeTab.value === 'export') emit('areaChange', result?.area ?? null, false)
 }
 
 watch(activeTab, (tab) => {
@@ -166,7 +165,9 @@ const moveTab = async (event: KeyboardEvent) => {
         <GenerationExportForm
           :active="open && activeTab === 'export'"
           :generation-result="generationResult"
-          @select="selectGeneration"
+          :export-pending="exportPending"
+          :export-error="exportError"
+          @export="emit('export')"
         />
       </div>
     </aside>

@@ -72,3 +72,22 @@ class GenerationListSerializer(serializers.Serializer):
     prefecture_id = serializers.CharField(allow_blank=True)
     area = DistrictSerializer(allow_null=True)
     files = serializers.ListField(child=serializers.CharField())
+
+
+class GenerationPreviewColumnSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    value_type = serializers.CharField()
+
+
+class GenerationPreviewFileSerializer(serializers.Serializer):
+    filename = serializers.CharField()
+    columns = GenerationPreviewColumnSerializer(many=True)
+    rows = serializers.ListField(
+        child=serializers.ListField(
+            child=serializers.CharField(allow_null=True, allow_blank=True)
+        )
+    )
+
+
+class GenerationPreviewSerializer(serializers.Serializer):
+    files = GenerationPreviewFileSerializer(many=True)

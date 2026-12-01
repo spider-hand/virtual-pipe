@@ -140,6 +140,12 @@
       "export": "Export",
       "exporting": "Exporting…",
       "exportFailed": "Export failed. Please try again.",
+      "retry": "Try again",
+      "loading": "Loading sample…",
+      "loadFailed": "Could not load the sample. You can still export this dataset.",
+      "empty": "Select a dataset in the dataset card."
+    },
+    "DatasetSelector": {
       "dataset": "Dataset",
       "selectDataset": "Select a dataset",
       "loading": "Loading datasets…",
@@ -147,6 +153,12 @@
       "retry": "Try again",
       "empty": "No generated datasets yet.",
       "areaUnavailable": "Area information is unavailable, so the map cannot navigate to this dataset. Export is still available."
+    },
+    "GenerationPreview": {
+      "hint": "The first 5 rows of each file are shown.",
+      "empty": "This file has no records.",
+      "emptyString": "Empty string",
+      "file": "File"
     }
   },
   "pages": {

@@ -15,12 +15,17 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from pipesets.dataset_export import ExportError, build_generation_archive
+from pipesets.dataset_export import (
+    ExportError,
+    build_generation_archive,
+    build_generation_preview,
+)
 from pipesets.district_catalog import get_generation_areas
 from pipesets.models import Generation
 from pipesets.serializers.generation import (
     GenerationCreateSerializer,
     GenerationListSerializer,
+    GenerationPreviewSerializer,
     GenerationStatusSerializer,
 )
 from pipesets.tasks.generation import generate_dataset
@@ -192,5 +197,38 @@ def export_generation(request, id):
         filename=f"{generation.name}.zip",
         content_type="application/zip",
     )
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@extend_schema(
+    operation_id="getGenerationPreview",
+    description="Return all output files with ordered columns and up to five rows in export order. Values are export-formatted text or null; binary values use 0x-prefixed hexadecimal.",
+    tags=["generations"],
+    parameters=[OpenApiParameter("id", UUID, location=OpenApiParameter.PATH)],
+    responses={
+        200: GenerationPreviewSerializer,
+        404: OpenApiResponse(description="Generation not found."),
+        409: OpenApiResponse(description="Generation has not succeeded."),
+        422: OpenApiResponse(description="Saved data cannot be previewed."),
+    },
+)
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def get_generation_preview(request, id):
+    generation = Generation.objects.select_related("template").filter(pk=id).first()
+    if generation is None:
+        return Response({"detail": "Generation not found."}, status=404)
+
+    if generation.status != Generation.Status.SUCCEEDED:
+        return Response({"detail": "Generation has not succeeded."}, status=409)
+
+    try:
+        preview = build_generation_preview(generation)
+    except ExportError as error:
+        return Response({"detail": str(error)}, status=422)
+
+    response = Response(GenerationPreviewSerializer(preview).data)
     response["Cache-Control"] = "no-store"
     return response

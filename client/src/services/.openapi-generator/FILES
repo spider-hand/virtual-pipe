@@ -11,6 +11,9 @@ models/District.ts
 models/DistrictSearchError.ts
 models/GenerationCreate.ts
 models/GenerationList.ts
+models/GenerationPreview.ts
+models/GenerationPreviewColumn.ts
+models/GenerationPreviewFile.ts
 models/GenerationStatus.ts
 models/GenerationStatusStatusEnum.ts
 models/HealthResponse.ts

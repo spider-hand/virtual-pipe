@@ -10,7 +10,16 @@ const generationStatusKey = (id: string) => ['generations', 'status', id] as con
 const isNotFound = (error: unknown) =>
   error instanceof ResponseError && error.response.status === 404
 
-export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = false) => {
+export const useGenerationsQuery = ({
+  active = false,
+  preview,
+}: {
+  active?: Readonly<Ref<boolean>> | boolean
+  preview?: {
+    generationId: Readonly<Ref<string>>
+    active: Readonly<Ref<boolean>>
+  }
+} = {}) => {
   const client = useQueryClient()
 
   const {
@@ -22,6 +31,19 @@ export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = f
     queryKey: ['generations', 'list'],
     queryFn: ({ signal }) => api.listGenerations({ signal, cache: 'no-store' }),
     enabled: active,
+  })
+
+  const {
+    data: generationPreview,
+    isFetching: isGenerationPreviewFetching,
+    isError: isGenerationPreviewError,
+    refetch: loadGenerationPreview,
+  } = useQuery({
+    queryKey: computed(() => ['generations', 'preview', preview?.generationId.value ?? '']),
+    queryFn: ({ queryKey: [, , id], signal }) =>
+      api.getGenerationPreview({ id: id! }, { signal, cache: 'no-store' }),
+    enabled: computed(() => Boolean(preview?.active.value && preview.generationId.value)),
+    staleTime: Infinity,
   })
 
   const generationId = ref('')
@@ -152,6 +174,10 @@ export const useGenerationsQuery = (active: Readonly<Ref<boolean>> | boolean = f
     isGenerationsFetching,
     isGenerationsError,
     loadGenerations,
+    generationPreview,
+    isGenerationPreviewFetching,
+    isGenerationPreviewError,
+    loadGenerationPreview,
     generation: data,
     generationStatus,
     generationFailureReason: computed(() => data.value?.failureReason ?? ''),
