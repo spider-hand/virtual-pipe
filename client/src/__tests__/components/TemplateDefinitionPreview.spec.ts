@@ -17,17 +17,18 @@ describe('template definition preview', () => {
     // Show a template containing related files and generation rules.
     const wrapper = render()
 
-    // Verify that filenames, columns, and generation rules are readable without editing controls.
-    expect(wrapper.findAll('h3').map((heading) => heading.text())).toEqual([
+    // Verify that files are selectable and only the first file's definition is displayed.
+    expect(wrapper.findAll('option').map((option) => option.text())).toEqual([
       '管路.csv',
       '設備.parquet',
     ])
+    expect(wrapper.get('select').element.value).toBe('管路.csv')
+    expect(wrapper.get('.file').attributes('aria-label')).toBe('管路.csv')
     expect(wrapper.findAll('dt').map((term) => term.text())).toEqual([
       'idPrimary key',
       'material',
       'geometry',
       'center',
-      'pipe_id',
     ])
     for (const text of [
       'NULL allowed',
@@ -35,10 +36,64 @@ describe('template definition preview', () => {
       'PVC, 鋼',
       'LineString · WKT · EPSG:4326',
       'Point · HEX_WKB · EPSG:6677',
-      'Foreign key: 管路.csv → id',
     ])
       expect(wrapper.text()).toContain(text)
-    expect(wrapper.find('input, select, button').exists()).toBe(false)
+    expect(wrapper.find('input, button').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('should display only the selected file definition', async () => {
+    // Show a template with two related files.
+    const wrapper = render()
+
+    // Select the second file.
+    await wrapper.get('select').setValue('設備.parquet')
+
+    // Verify that the selected file replaces the previous definition.
+    expect(wrapper.get('.file').attributes('aria-label')).toBe('設備.parquet')
+    expect(wrapper.findAll('dt').map((term) => term.text())).toEqual(['pipe_id'])
+    expect(wrapper.get('.file').text()).toContain('Foreign key: 管路.csv → id')
+    expect(wrapper.get('.file').text()).not.toContain('LineString')
+
+    wrapper.unmount()
+  })
+
+  it('should select the first file when the template definition changes', async () => {
+    // Show a template with its second file selected.
+    const wrapper = render()
+    await wrapper.get('select').setValue('設備.parquet')
+
+    // Replace the definition while keeping both filenames available.
+    await wrapper.setProps({ definition: { files: [...definition.files] } })
+
+    // Verify that the replacement definition starts at the first file.
+    expect(wrapper.get('select').element.value).toBe('管路.csv')
+    expect(wrapper.get('.file').attributes('aria-label')).toBe('管路.csv')
+
+    wrapper.unmount()
+  })
+
+  it('should display the only file without requiring a selection', () => {
+    // Show a template containing a single file.
+    const wrapper = render({ files: [definition.files[1]!] })
+
+    // Verify that its definition is immediately available.
+    expect(wrapper.findAll('option')).toHaveLength(1)
+    expect(wrapper.get('select').element.value).toBe('設備.parquet')
+    expect(wrapper.findAll('dt').map((term) => term.text())).toEqual(['pipe_id'])
+
+    wrapper.unmount()
+  })
+
+  it('should disable file selection when the definition has no files', () => {
+    // Show an empty definition.
+    const wrapper = render({ files: [] })
+
+    // Verify that no stale file definition or selectable option is shown.
+    expect(wrapper.get('select').attributes('disabled')).toBeDefined()
+    expect(wrapper.findAll('option')).toHaveLength(0)
+    expect(wrapper.find('.file').exists()).toBe(false)
 
     wrapper.unmount()
   })

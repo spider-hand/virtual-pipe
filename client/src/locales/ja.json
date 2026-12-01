@@ -76,6 +76,7 @@
       "statusUnavailable": "処理状況を取得できませんでした。自動で再試行します…"
     },
     "TemplateDefinitionPreview": {
+      "file": "ファイル",
       "preview": "テンプレートの定義",
       "primaryKeyLabel": "主キー",
       "nullable": "NULL許容",

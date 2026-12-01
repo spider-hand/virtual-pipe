@@ -77,6 +77,7 @@
     },
     "TemplateDefinitionPreview": {
       "preview": "Template definition",
+      "file": "File",
       "primaryKeyLabel": "Primary key",
       "nullable": "NULL allowed",
       "notNullable": "NULL not allowed",

@@ -1,14 +1,33 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import FormField from '@/components/FormField.vue'
+import SelectField from '@/components/SelectField.vue'
 import type { TemplateDefinition, TemplateRule } from '@/types/templateDefinition'
 
-defineProps<{ definition: TemplateDefinition }>()
+const props = defineProps<{ definition: TemplateDefinition }>()
 
 const { t } = useI18n({ useScope: 'global' })
 
 const id = useId()
+
+const selectedFilename = ref(props.definition.files[0]?.filename ?? '')
+
+const file = computed(() =>
+  props.definition.files.find(({ filename }) => filename === selectedFilename.value),
+)
+
+const fileOptions = computed(() =>
+  props.definition.files.map(({ filename }) => ({ value: filename, label: filename })),
+)
+
+watch(
+  () => props.definition,
+  () => {
+    selectedFilename.value = props.definition.files[0]?.filename ?? ''
+  },
+)
 
 const ruleDetails = (rule: TemplateRule) => {
   const key = 'components.TemplateDefinitionPreview'
@@ -51,13 +70,14 @@ const ruleDetails = (rule: TemplateRule) => {
 <template>
   <section :aria-labelledby="`${id}-preview`" class="definition-preview">
     <h2 :id="`${id}-preview`">{{ t('components.TemplateDefinitionPreview.preview') }}</h2>
-    <section
-      v-for="(file, index) in definition.files"
-      :key="file.filename"
-      :aria-labelledby="`${id}-file-${index}`"
-      class="file"
-    >
-      <h3 :id="`${id}-file-${index}`">{{ file.filename }}</h3>
+    <FormField :label="t('components.TemplateDefinitionPreview.file')">
+      <SelectField
+        v-model="selectedFilename"
+        :options="fileOptions"
+        :disabled="!fileOptions.length"
+      />
+    </FormField>
+    <section v-if="file" :key="file.filename" :aria-label="file.filename" class="file">
       <dl class="preview">
         <div v-for="column in file.columns" :key="column.name">
           <dt>
@@ -96,8 +116,7 @@ const ruleDetails = (rule: TemplateRule) => {
   gap: var(--space-md);
 }
 
-h2,
-h3 {
+h2 {
   margin: 0;
   font: var(--font-body-sm);
 }
