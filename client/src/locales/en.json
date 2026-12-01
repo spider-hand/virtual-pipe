@@ -144,7 +144,7 @@
       "retry": "Try again",
       "loading": "Loading sample…",
       "loadFailed": "Could not load the sample. You can still export this dataset.",
-      "empty": "Select a dataset in the dataset card."
+      "empty": "No dataset is selected."
     },
     "DatasetSelector": {
       "dataset": "Dataset",

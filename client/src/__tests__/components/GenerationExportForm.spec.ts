@@ -57,8 +57,8 @@ describe('GenerationExportForm', () => {
     // Open exports before a dataset has been selected.
     const wrapper = render(null)
 
-    // Verify that the dataset card is identified and export is unavailable.
-    expect(wrapper.get('[role="status"]').text()).toBe('Select a dataset in the dataset card.')
+    // Verify that no dataset is selected and export is unavailable.
+    expect(wrapper.get('[role="status"]').text()).toBe('No dataset is selected.')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(wrapper.findComponent(GenerationPreview).exists()).toBe(false)
   })
