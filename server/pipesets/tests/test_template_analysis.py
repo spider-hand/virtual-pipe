@@ -69,6 +69,57 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     factory.assert_called_once_with(api_key="test-key", timeout=180, max_retries=0)
 
 
+def test_analysis_preserves_geo_metadata(template_samples, inference_result, settings):
+    # Supply source bounds and a model response preserving geo declarations without those bounds.
+    settings.OPENAI_API_KEY = "test-key"
+    source_geo = {
+        "version": "1.1.0",
+        "primary_column": "shape",
+        "columns": {
+            "shape": {
+                "encoding": "WKB",
+                "geometry_types": ["Point"],
+                "bbox": [0, 0, 1, 1],
+            }
+        },
+    }
+    sample = template_samples[0]
+    sample.update(
+        {
+            "filename": "assets.parquet",
+            "format": "parquet",
+            "source_schema": {"fields": [], "geo": source_geo, "metadata": []},
+        }
+    )
+    inferred = inference_result["files"][0]
+    inferred["filename"] = sample["filename"]
+    inferred["columns"][3]["rule"]["encoding"] = "wkb"
+    preserved_geo = json.loads(json.dumps(source_geo))
+    preserved_geo["columns"]["shape"].pop("bbox")
+    inferred["metadata"] = {"geo": json.dumps(preserved_geo)}
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate({"files": [inferred]}),
+        model="test-model",
+        id="test-response",
+    )
+
+    # Analyze the sample using the model's metadata response.
+    with patch("pipesets.template_analysis.OpenAI") as factory:
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+        definition, _ = infer_template([sample])
+
+    # Verify: The saved metadata comes from the model; raw source metadata is only analysis input.
+    assert definition["files"][0]["metadata"] == inferred["metadata"]
+    assert definition["files"][0]["source_schema"] == {"fields": []}
+    args = factory.return_value.__enter__.return_value.responses.parse.call_args.kwargs
+    assert (
+        json.loads(args["input"][0]["content"])[0]["source_schema"]["geo"] == source_geo
+    )
+
+
 @pytest.mark.parametrize(
     "status",
     [

@@ -1,6 +1,7 @@
 import base64
 import csv
 import io
+import json
 import logging
 import math
 from datetime import date, datetime
@@ -14,9 +15,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from django.contrib.gis.gdal import SpatialReference
 from django.contrib.gis.gdal.error import GDALException
+from django.contrib.gis.geos import Polygon
 from django.contrib.gis.geos.error import GEOSException
 
 from pipesets.dataset_generation import GenerationError, load_definition
+from pipesets.geoparquet import encode_geo_metadata, geo_metadata
 from pipesets.models import Entity
 
 BATCH_SIZE = 1000
@@ -28,7 +31,7 @@ class ExportError(ValueError):
     pass
 
 
-def geometry_value(geometry, rule, spatial_reference):
+def geometry_value(geometry, rule, spatial_reference, orientation=None):
     if geometry is None:
         return None
 
@@ -36,6 +39,18 @@ def geometry_value(geometry, rule, spatial_reference):
         raise ValueError("Geometry does not match its definition.")
 
     geometry = geometry.transform(spatial_reference, clone=True)
+    # Honor the preserved geo orientation declaration for the generated polygon.
+    if orientation == "counterclockwise" and geometry.geom_type == "Polygon":
+        geometry = Polygon(
+            *[
+                ring.coords
+                if ring.is_counterclockwise == (index == 0)
+                else ring.coords[::-1]
+                for index, ring in enumerate(geometry)
+            ],
+            srid=geometry.srid,
+        )
+
     if rule.encoding == "wkt":
         return geometry.wkt
 
@@ -110,11 +125,94 @@ def export_schema(file, source):
                     f"Unsupported Parquet type for {file.filename}: {field.name} ({dtype})."
                 )
 
-        # Sample metadata can contain stale row indexes and geometry bounds.
-        return pa.schema([field.with_metadata(None) for field in schema])
+        geo = (
+            geo_metadata(
+                schema.with_metadata({b"geo": file.metadata.geo.encode("utf-8")})
+            )
+            if file.metadata is not None and file.metadata.geo is not None
+            else None
+        )
+        metadata = {b"geo": encode_geo_metadata(geo)} if geo is not None else None
+        return pa.schema(
+            [field.with_metadata(None) for field in schema], metadata=metadata
+        )
     except (KeyError, TypeError, ValueError, pa.ArrowException) as error:
         raise ExportError(
             f"Invalid or unsupported Parquet schema: {file.filename}. {error}"
+        ) from error
+
+
+def geo_reference(column, geo):
+    metadata = geo["columns"].get(column.name)
+    if metadata is None or set(geo["columns"]) != {column.name}:
+        raise ValueError("GeoParquet geometry columns do not match the definition.")
+
+    if metadata["encoding"] != "WKB" or column.rule.encoding != "wkb":
+        raise ValueError("GeoParquet export requires WKB geometry.")
+
+    if any(kind != column.rule.type for kind in metadata["geometry_types"]):
+        raise ValueError("GeoParquet geometry types do not match the definition.")
+
+    if metadata.get("orientation") not in (None, "counterclockwise"):
+        raise ValueError("Unsupported GeoParquet polygon orientation.")
+
+    if "covering" in metadata:
+        raise ValueError("GeoParquet covering columns are not supported.")
+
+    crs = metadata.get("crs", "OGC:CRS84")
+    if crs is None:
+        raise ValueError("GeoParquet geometry requires a known CRS.")
+
+    return SpatialReference(json.dumps(crs) if isinstance(crs, dict) else crs)
+
+
+def spatial_export_schema(generation, file, schema):
+    try:
+        geo = geo_metadata(schema)
+        if geo is None:
+            return schema
+
+        column = next(c for c in file.columns if c.value_type == "geometry")
+        reference = geo_reference(column, geo)
+
+        # Recompute bbox from this area's generated geometry in the output CRS,
+        # rather than using the source bbox or the administrative area's boundary.
+        geo["columns"][column.name].pop("bbox", None)
+        bounds = None
+        geometries = Entity.objects.filter(
+            generation=generation, file=file.filename, geometry__isnull=False
+        ).values_list("geometry", flat=True)
+        for geometry in geometries.iterator(chunk_size=BATCH_SIZE):
+            if (
+                geometry.geom_type != column.rule.type
+                or geometry.empty
+                or not geometry.valid
+                or geometry.hasz
+            ):
+                raise ValueError("Geometry does not match its GeoParquet definition.")
+
+            extent = geometry.transform(reference, clone=True).extent
+            if not all(math.isfinite(value) for value in extent):
+                raise ValueError("Geometry bounds must be finite.")
+
+            bounds = (
+                [
+                    min(bounds[0], extent[0]),
+                    min(bounds[1], extent[1]),
+                    max(bounds[2], extent[2]),
+                    max(bounds[3], extent[3]),
+                ]
+                if bounds is not None
+                else list(extent)
+            )
+
+        if bounds is not None:
+            geo["columns"][column.name]["bbox"] = bounds
+
+        return schema.with_metadata({b"geo": encode_geo_metadata(geo)})
+    except (StopIteration, ValueError, GDALException, GEOSException) as error:
+        raise ExportError(
+            f"Cannot export GeoParquet {file.filename}. {error}"
         ) from error
 
 
@@ -161,12 +259,17 @@ def text_value(value):
 
 def rows_for_file(generation, file, schema, limit=None):
     references = {}
+    geo = geo_metadata(schema) if schema is not None else None
     for column in file.columns:
         if column.value_type != "geometry":
             continue
 
         try:
-            references[column.name] = SpatialReference(column.rule.crs)
+            references[column.name] = (
+                geo_reference(column, geo)
+                if geo is not None
+                else SpatialReference(column.rule.crs)
+            )
             if schema is None and column.rule.encoding == "wkb":
                 raise ValueError("CSV cannot store raw WKB. Use hex_wkb or Parquet.")
         except (ValueError, GDALException) as error:
@@ -186,7 +289,12 @@ def rows_for_file(generation, file, schema, limit=None):
             try:
                 value = (
                     geometry_value(
-                        entity.geometry, column.rule, references[column.name]
+                        entity.geometry,
+                        column.rule,
+                        references[column.name],
+                        geo["columns"][column.name].get("orientation")
+                        if geo is not None
+                        else None,
                     )
                     if column.value_type == "geometry"
                     else attribute_value(entity.attributes[column.name], column)
@@ -320,6 +428,9 @@ def build_generation_archive(generation):
                     if source["format"] == "parquet"
                     else None
                 )
+                if schema is not None:
+                    schema = spatial_export_schema(generation, file, schema)
+
                 rows = rows_for_file(generation, file, schema)
                 with output.open(file.filename, "w", force_zip64=True) as member:
                     if schema is None:

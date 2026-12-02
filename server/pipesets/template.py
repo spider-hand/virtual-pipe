@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from django.conf import settings
 
+from pipesets.geoparquet import geo_metadata
 from pipesets.storage import storage_client
 
 MAX_FILES = 20
@@ -75,6 +76,8 @@ def serialize_parquet_value(scalar):
 def parse_parquet(data):
     parquet = pq.ParquetFile(pa.BufferReader(data))
     schema = parquet.schema_arrow
+    geo = geo_metadata(schema)
+
     rows = []
     for batch in parquet.iter_batches(batch_size=SAMPLE_ROWS):
         for index in range(batch.num_rows):
@@ -92,9 +95,11 @@ def parse_parquet(data):
             {"name": field.name, "type": str(field.type), "nullable": field.nullable}
             for field in schema
         ],
-        "arrow_ipc_base64": base64.b64encode(schema.serialize().to_pybytes()).decode(
-            "ascii"
-        ),
+        "arrow_ipc_base64": base64.b64encode(
+            pa.schema([field.with_metadata(None) for field in schema])
+            .serialize()
+            .to_pybytes()
+        ).decode("ascii"),
         "metadata": [
             {
                 "key_base64": base64.b64encode(key).decode("ascii"),
@@ -103,6 +108,9 @@ def parse_parquet(data):
             for key, value in (schema.metadata or {}).items()
         ],
     }
+    if geo is not None:
+        source_schema["geo"] = geo
+
     return schema.names, rows, parquet.metadata.num_rows, source_schema
 
 

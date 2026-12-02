@@ -124,10 +124,17 @@ class Column(Contract):
     )
 
 
+class FileMetadata(Contract):
+    geo: str | None = Field(
+        description="GeoParquet metadata as a JSON string, without bbox."
+    )
+
+
 class InferredFile(Contract):
     filename: str
     columns: list[Column]
     primary_key: str | None
+    metadata: FileMetadata | None = None
 
 
 class Inference(Contract):

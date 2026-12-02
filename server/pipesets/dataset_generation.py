@@ -29,7 +29,13 @@ def load_definition(definition):
         inference = Inference.model_validate(
             {
                 "files": [
-                    {key: file[key] for key in ("filename", "columns", "primary_key")}
+                    {
+                        **{
+                            key: file[key]
+                            for key in ("filename", "columns", "primary_key")
+                        },
+                        "metadata": file.get("metadata"),
+                    }
                     for file in files
                 ]
             }

@@ -63,6 +63,7 @@ connections.
 
 For geometry, retain the source geometry type and storage encoding.
 Preserve CRS supplied by SRID or metadata; otherwise use EPSG:4326.
+Preserve only Parquet source_schema.geo in metadata.geo as JSON, excluding bbox.
 """
 
 
@@ -117,6 +118,12 @@ def infer_template(samples):
                 )
             }
         )
+        if file["source_schema"] is not None:
+            file["source_schema"] = {
+                key: value
+                for key, value in file["source_schema"].items()
+                if key not in {"metadata", "geo"}
+            }
 
     return definition, {
         "model": response.model,

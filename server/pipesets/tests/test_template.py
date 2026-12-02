@@ -1,4 +1,6 @@
+import base64
 import io
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -75,7 +77,21 @@ def test_parquet_samples_include_text_values_nulls_binary_and_schema():
             pa.field("geometry", pa.binary()),
             pa.field("missing", pa.string()),
         ],
-        metadata={b"geo": b'{"crs":"EPSG:4326"}'},
+        metadata={
+            b"geo": json.dumps(
+                {
+                    "version": "1.1.0",
+                    "primary_column": "geometry",
+                    "columns": {
+                        "geometry": {
+                            "encoding": "WKB",
+                            "geometry_types": ["Point"],
+                            "bbox": [0, 0, 1, 1],
+                        }
+                    },
+                }
+            ).encode()
+        },
     )
     table = pa.Table.from_arrays(
         [
@@ -102,6 +118,17 @@ def test_parquet_samples_include_text_values_nulls_binary_and_schema():
     assert count == 1
     assert source["metadata"]
     assert source["arrow_ipc_base64"]
+    restored = pa.ipc.read_schema(
+        pa.BufferReader(base64.b64decode(source["arrow_ipc_base64"]))
+    )
+    expected_geo = json.loads(schema.metadata[b"geo"])
+    assert source["geo"] == expected_geo
+    assert restored.metadata is None
+    assert (
+        json.loads(base64.b64decode(source["metadata"][0]["value_base64"]))
+        == expected_geo
+    )
+    assert restored.equals(schema, check_metadata=False)
 
 
 @pytest.mark.parametrize(

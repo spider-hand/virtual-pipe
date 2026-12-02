@@ -51,6 +51,33 @@ def spatial_file(
     }
 
 
+def save_geoparquet_file(generation, geo):
+    file = spatial_file("roads.parquet", encoding="wkb")
+    file["metadata"] = {"geo": json.dumps(geo)}
+    schema = pa.schema(
+        [("id", pa.string()), ("shape", pa.binary())],
+        metadata={b"pandas": b"old index"},
+    )
+    file["source_schema"] = source_schema(schema)
+    save_files(generation, [file])
+    return file
+
+
+@pytest.fixture
+def geo():
+    return {
+        "version": "1.1.0",
+        "primary_column": "shape",
+        "columns": {
+            "shape": {
+                "encoding": "WKB",
+                "geometry_types": ["LineString"],
+                "bbox": [0, 0, 1, 1],
+            }
+        },
+    }
+
+
 @pytest.fixture
 def generation():
     template = Template.objects.create(
@@ -218,6 +245,157 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
             }
             for key in ["0001", "0002"]
         ]
+
+
+@pytest.mark.parametrize(
+    "crs",
+    [
+        pytest.param(None, id="omitted-crs-uses-longitude-latitude"),
+        pytest.param(
+            {
+                "type": "GeographicCRS",
+                "name": "WGS 84",
+                "datum": {
+                    "type": "GeodeticReferenceFrame",
+                    "name": "World Geodetic System 1984",
+                    "ellipsoid": {
+                        "name": "WGS 84",
+                        "semi_major_axis": 6378137,
+                        "inverse_flattening": 298.257223563,
+                    },
+                },
+                "coordinate_system": {
+                    "subtype": "ellipsoidal",
+                    "axis": [
+                        {
+                            "name": "Latitude",
+                            "abbreviation": "Lat",
+                            "direction": "north",
+                            "unit": "degree",
+                        },
+                        {
+                            "name": "Longitude",
+                            "abbreviation": "Lon",
+                            "direction": "east",
+                            "unit": "degree",
+                        },
+                    ],
+                },
+                "id": {"authority": "EPSG", "code": 4326},
+            },
+            id="projjson-crs-is-preserved",
+        ),
+    ],
+)
+def test_export_preserves_geo_metadata_and_replaces_source_bounds(
+    generation, geo, crs, monkeypatch
+):
+    # Save generated geometry across multiple batches, with source bounds from another area.
+    monkeypatch.setattr("pipesets.dataset_export.BATCH_SIZE", 1)
+    if crs is not None:
+        geo["columns"]["shape"]["crs"] = crs
+
+    file = save_geoparquet_file(generation, geo)
+    originals = [
+        GEOSGeometry("SRID=4326;LINESTRING(139.70 35.60,139.71 35.61)"),
+        GEOSGeometry("SRID=4326;LINESTRING(139.72 35.62,139.73 35.63)"),
+    ]
+    for original in originals:
+        entity(generation, filename=file["filename"], geometry=original)
+
+    # Request the generated dataset archive.
+    with archive(export(generation)) as output:
+        table = pq.read_table(pa.BufferReader(output.read(file["filename"])))
+
+    # Verify: Geo metadata and WKB are preserved, using actual output bounds and the metadata CRS.
+    expected = json.loads(json.dumps(geo))
+    expected["columns"]["shape"]["bbox"] = [139.70, 35.60, 139.73, 35.63]
+    assert json.loads(table.schema.metadata[b"geo"]) == expected
+    assert b"pandas" not in table.schema.metadata
+    assert table.schema.field("shape").type == pa.binary()
+    for row, original in zip(table.to_pylist(), originals, strict=True):
+        assert GEOSGeometry(memoryview(row["shape"])).equals_exact(original, 1e-9)
+
+
+@pytest.mark.parametrize(
+    "has_null_row",
+    [
+        pytest.param(False, id="empty-file-has-no-bounds"),
+        pytest.param(True, id="all-null-geometry-has-no-bounds"),
+    ],
+)
+def test_export_omits_geo_bounds_without_geometry(generation, geo, has_null_row):
+    # Save a nullable geometry file with no non-null geometry.
+    file = save_geoparquet_file(generation, geo)
+    file["columns"][1]["nullable"] = True
+    save_files(generation, [file])
+    if has_null_row:
+        Entity.objects.create(
+            generation=generation, file=file["filename"], attributes={"id": "1"}
+        )
+
+    # Request the generated dataset archive.
+    with archive(export(generation)) as output:
+        table = pq.read_table(pa.BufferReader(output.read(file["filename"])))
+
+    # Verify: Geo declarations survive without stale or fabricated bounds.
+    geo["columns"]["shape"].pop("bbox")
+    assert json.loads(table.schema.metadata[b"geo"]) == geo
+    assert table.num_rows == int(has_null_row)
+
+
+def test_export_honors_geo_polygon_orientation(generation, geo):
+    # Save a clockwise exterior and counterclockwise hole with the opposite geo declaration.
+    geo["columns"]["shape"].update(
+        {"geometry_types": ["Polygon"], "orientation": "counterclockwise"}
+    )
+    file = save_geoparquet_file(generation, geo)
+    file["columns"][1]["rule"]["type"] = "Polygon"
+    save_files(generation, [file])
+    original = GEOSGeometry(
+        "SRID=4326;POLYGON((139 35,139 36,140 36,140 35,139 35),"
+        "(139.2 35.2,139.8 35.2,139.8 35.8,139.2 35.8,139.2 35.2))"
+    )
+    saved = entity(generation, filename=file["filename"], geometry=original)
+
+    # Request the generated dataset archive.
+    with archive(export(generation)) as output:
+        table = pq.read_table(pa.BufferReader(output.read(file["filename"])))
+
+    # Verify: Exported rings honor the declaration while the stored polygon remains unchanged.
+    polygon = GEOSGeometry(memoryview(table.column("shape")[0].as_py()))
+    assert polygon.shell.is_counterclockwise
+    assert not polygon[1].is_counterclockwise
+    assert polygon.equals(original)
+    saved.refresh_from_db()
+    assert saved.geometry.equals_exact(original, 1e-12)
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [
+        pytest.param("crs", None, id="unknown-crs-is-rejected"),
+        pytest.param("encoding", "point", id="unsupported-encoding-is-rejected"),
+        pytest.param(
+            "geometry_types", ["LineString Z"], id="unsupported-dimension-is-rejected"
+        ),
+        pytest.param("covering", {"bbox": {}}, id="unsupported-covering-is-rejected"),
+    ],
+)
+def test_export_rejects_geo_metadata_that_cannot_be_reproduced(
+    generation, geo, setting, value
+):
+    # Save source metadata that the generated geometry cannot satisfy.
+    geo["columns"]["shape"][setting] = value
+    file = save_geoparquet_file(generation, geo)
+    entity(generation, filename=file["filename"])
+
+    # Request the generated dataset archive.
+    response = export(generation)
+
+    # Verify: An explicit error identifies the file instead of exporting contradictory metadata.
+    assert response.status_code == 422
+    assert file["filename"] in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
