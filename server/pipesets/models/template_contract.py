@@ -89,7 +89,7 @@ class UUIDRule(Contract):
 
 class GeometryRule(Contract):
     kind: Literal["geometry"]
-    type: Literal["Point", "LineString", "Polygon"] | None
+    type: Literal["Point", "LineString", "MultiLineString", "Polygon"] | None
     encoding: Literal["wkt", "ewkt", "wkb", "hex_wkb", "geojson"] | None
     crs: str
 

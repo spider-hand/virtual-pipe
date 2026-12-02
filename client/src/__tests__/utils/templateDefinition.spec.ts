@@ -8,6 +8,20 @@ const withColumn = (column: unknown) => ({
 })
 
 describe('template definition validation', () => {
+  it.each(['Point', 'LineString', 'MultiLineString', 'Polygon'])(
+    'should accept a %s geometry column',
+    (type) => {
+      const value = withColumn({
+        name: 'shape',
+        value_type: 'geometry',
+        nullable: false,
+        rule: { kind: 'geometry', type, encoding: 'wkt', crs: 'EPSG:4326' },
+      })
+
+      expect(parseTemplateDefinition(value)).toEqual(value)
+    },
+  )
+
   it('should accept a nullable null column without a rule', () => {
     const value = withColumn({ name: 'missing', value_type: 'null', nullable: true, rule: null })
 

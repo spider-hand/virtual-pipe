@@ -159,6 +159,7 @@ def test_generation_uses_only_whole_roads_covered_by_the_area_and_reports_succes
     "geometry_type",
     [
         pytest.param("LineString", id="line"),
+        pytest.param("MultiLineString", id="multiline"),
         pytest.param("Point", id="point"),
         pytest.param("Polygon", id="polygon"),
     ],
@@ -203,6 +204,10 @@ def test_roads_touching_the_boundary_generate_entities(
     road = GEOSGeometry(road_wkt, srid=4326)
     if geometry_type == "LineString":
         assert entity.geometry.equals_exact(road, 1e-12)
+    elif geometry_type == "MultiLineString":
+        assert entity.geometry.srid == 4326
+        assert len(entity.geometry) == 1
+        assert entity.geometry[0].equals_exact(road, 1e-12)
     elif geometry_type == "Point":
         assert road.distance(entity.geometry) < 1e-12
     else:
@@ -218,6 +223,7 @@ def test_roads_touching_the_boundary_generate_entities(
     "geometry_type",
     [
         pytest.param("LineString", id="line"),
+        pytest.param("MultiLineString", id="multiline"),
         pytest.param("Point", id="point"),
         pytest.param("Polygon", id="polygon"),
     ],

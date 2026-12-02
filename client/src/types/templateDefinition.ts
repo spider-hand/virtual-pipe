@@ -14,7 +14,7 @@ export type TemplateRule =
   | { kind: 'foreign_key'; filename: string; column: string }
   | {
       kind: 'geometry'
-      type: 'Point' | 'LineString' | 'Polygon'
+      type: 'Point' | 'LineString' | 'MultiLineString' | 'Polygon'
       encoding: 'wkt' | 'ewkt' | 'wkb' | 'hex_wkb' | 'geojson'
       crs: string
     }

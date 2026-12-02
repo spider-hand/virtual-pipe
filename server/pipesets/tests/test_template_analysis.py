@@ -11,6 +11,13 @@ from pipesets.template_analysis import PROMPT, AnalysisError, infer_template
 
 
 @pytest.mark.parametrize(
+    "geometry_type",
+    [
+        pytest.param("Point", id="point-type-is-preserved"),
+        pytest.param("MultiLineString", id="multiline-type-is-preserved"),
+    ],
+)
+@pytest.mark.parametrize(
     "nullable",
     [
         pytest.param(False, id="required-column-is-preserved"),
@@ -18,12 +25,14 @@ from pipesets.template_analysis import PROMPT, AnalysisError, infer_template
     ],
 )
 def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
-    template_samples, inference_result, settings, nullable
+    template_samples, inference_result, settings, nullable, geometry_type
 ):
     # Provide an analysis response with the selected column nullability and trusted sample metadata.
     settings.OPENAI_API_KEY = "test-key"
     settings.OPENAI_MODEL = "gpt-6.1-sol"
     inference_result["files"][0]["columns"][-1]["nullable"] = nullable
+
+    inference_result["files"][0]["columns"][3]["rule"]["type"] = geometry_type
 
     response = SimpleNamespace(
         status="completed",
@@ -48,6 +57,7 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
     assert len(args["input"]) == 1
     assert args["input"][0]["role"] == "user"
     assert json.loads(args["input"][0]["content"]) == template_samples
+    assert definition["files"][0]["columns"][3]["rule"]["type"] == geometry_type
     assert definition["files"][0]["source_row_count"] == 1001
     assert definition["files"][0]["columns"][-1]["value_type"] == "string"
     assert definition["files"][0]["columns"][-1]["rule"]["kind"] == "choices"

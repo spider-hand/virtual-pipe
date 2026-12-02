@@ -230,6 +230,11 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
             id="line-geometry-is-restored",
         ),
         pytest.param(
+            "MultiLineString",
+            "MULTILINESTRING((139.70 35.60,139.71 35.61))",
+            id="multiline-geometry-is-restored",
+        ),
+        pytest.param(
             "Polygon",
             "POLYGON((139.70 35.60,139.71 35.60,139.71 35.61,139.70 35.60))",
             id="polygon-geometry-is-restored",
@@ -237,33 +242,41 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
     ],
 )
 @pytest.mark.parametrize(
-    "encoding",
+    "format,encoding",
     [
-        pytest.param("wkt", id="wkt-text-is-restored"),
-        pytest.param("ewkt", id="ewkt-srid-is-restored"),
-        pytest.param("wkb", id="wkb-bytes-are-restored"),
-        pytest.param("hex_wkb", id="hexadecimal-wkb-is-restored"),
-        pytest.param("geojson", id="geojson-object-is-restored"),
+        pytest.param("csv", "wkt", id="csv-wkt"),
+        pytest.param("csv", "ewkt", id="csv-ewkt"),
+        pytest.param("csv", "hex_wkb", id="csv-hex-wkb"),
+        pytest.param("csv", "geojson", id="csv-geojson"),
+        pytest.param("parquet", "wkt", id="parquet-wkt"),
+        pytest.param("parquet", "ewkt", id="parquet-ewkt"),
+        pytest.param("parquet", "wkb", id="parquet-wkb"),
+        pytest.param("parquet", "hex_wkb", id="parquet-hex-wkb"),
+        pytest.param("parquet", "geojson", id="parquet-geojson"),
     ],
 )
 def test_export_restores_geometry_representation_and_crs_without_changing_entities(
-    generation, kind, wkt, encoding
+    generation, kind, wkt, encoding, format
 ):
     # Save the selected geometry with its original CRS and requested export encoding.
-    file = spatial_file("geometry.parquet", kind, encoding)
+    file = spatial_file(f"geometry.{format}", kind, encoding)
     dtype = pa.binary() if encoding == "wkb" else pa.string()
-    file["source_schema"] = source_schema(
-        pa.schema([("id", pa.string()), ("shape", dtype)])
-    )
+    if format == "parquet":
+        file["source_schema"] = source_schema(
+            pa.schema([("id", pa.string()), ("shape", dtype)])
+        )
     save_files(generation, [file])
     original = GEOSGeometry(wkt, srid=4326)
     saved = entity(generation, file["filename"], geometry=original)
 
     # Request the generated dataset archive.
     with archive(export(generation)) as output:
-        value = pq.read_table(
-            pa.BufferReader(output.read(file["filename"]))
-        ).to_pylist()[0]["shape"]
+        if format == "csv":
+            value = csv_rows(output, file["filename"])[1][1]
+        else:
+            value = pq.read_table(
+                pa.BufferReader(output.read(file["filename"]))
+            ).to_pylist()[0]["shape"]
 
     if encoding == "wkb":
         restored = GEOSGeometry(memoryview(value), srid=6677)
@@ -276,6 +289,7 @@ def test_export_restores_geometry_representation_and_crs_without_changing_entiti
         restored = GEOSGeometry(value, srid=6677)
 
     # Verify: Exported geometry matches the requested CRS and the stored geometry remains unchanged.
+    assert restored.geom_type == kind
     assert restored.equals_exact(original.transform(6677, clone=True), 1e-7)
     saved.refresh_from_db()
     assert saved.geometry.equals_exact(original, 1e-12)

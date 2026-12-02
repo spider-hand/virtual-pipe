@@ -133,6 +133,10 @@ describe('template definition preview', () => {
       },
       'Timezone: Asia/Tokyo',
     ],
+    [
+      { kind: 'geometry', type: 'MultiLineString', encoding: 'wkt', crs: 'EPSG:4326' },
+      'MultiLineString · WKT · EPSG:4326',
+    ],
     [{ kind: 'sequence' }, 'Sequential'],
     [{ kind: 'uuid' }, 'UUID'],
     [{ kind: 'boolean' }, 'True / false'],

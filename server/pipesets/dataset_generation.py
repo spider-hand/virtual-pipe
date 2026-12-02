@@ -7,7 +7,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import duckdb
-from django.contrib.gis.geos import GEOSGeometry, Point, Polygon
+from django.contrib.gis.geos import GEOSGeometry, MultiLineString, Point, Polygon
 from django.core.exceptions import ValidationError
 from django.db import connection
 from faker import Faker
@@ -108,6 +108,9 @@ def load_roads(generation):
 def road_geometry(road, geometry_type):
     if geometry_type == "LineString":
         return road
+
+    if geometry_type == "MultiLineString":
+        return MultiLineString(road, srid=road.srid)
 
     zone = min(60, max(1, math.floor((road.centroid.x + 180) / 6) + 1))
     metric = road.transform(32600 + zone, clone=True)

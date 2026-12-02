@@ -47,7 +47,7 @@ const isRule = (value: unknown): value is TemplateRule => {
       return typeof value.filename === 'string' && typeof value.column === 'string'
     case 'geometry':
       return (
-        isOneOf(value.type, ['Point', 'LineString', 'Polygon']) &&
+        isOneOf(value.type, ['Point', 'LineString', 'MultiLineString', 'Polygon']) &&
         isOneOf(value.encoding, ['wkt', 'ewkt', 'wkb', 'hex_wkb', 'geojson']) &&
         typeof value.crs === 'string' &&
         value.crs.trim().length > 0
