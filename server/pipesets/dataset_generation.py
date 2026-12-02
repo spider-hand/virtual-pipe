@@ -181,6 +181,9 @@ def column_value(column, index, fake):
     if column.value_type == "null":
         return None
 
+    if column.value_type == "empty":
+        return ""
+
     rule = column.rule
     if rule.kind == "sequence":
         return index if column.value_type == "integer" else str(index)

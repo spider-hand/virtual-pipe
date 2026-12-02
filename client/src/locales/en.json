@@ -90,8 +90,10 @@
       "faker": "Generated {provider} · {locale}",
       "foreignKey": "Foreign key: {filename} → {column}",
       "geometry": "{type} · {encoding} · {crs}",
+      "alwaysEmpty": "Always an empty string",
       "alwaysNull": "Always NULL",
       "types": {
+        "empty": "Empty string",
         "null": "Null",
         "string": "String",
         "integer": "Integer",

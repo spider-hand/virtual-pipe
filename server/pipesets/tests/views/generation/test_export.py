@@ -794,17 +794,23 @@ def test_failed_export_releases_the_temporary_archive(generation):
 
 
 @pytest.mark.parametrize(
-    "format,dtype",
+    "format,dtype,value_type,value",
     [
-        pytest.param("csv", None, id="csv-null"),
-        pytest.param("parquet", pa.null(), id="parquet-null-type"),
-        pytest.param("parquet", pa.string(), id="parquet-source-string-type"),
+        pytest.param("csv", None, "null", None, id="csv-null"),
+        pytest.param("parquet", pa.null(), "null", None, id="parquet-null-type"),
+        pytest.param(
+            "parquet", pa.string(), "null", None, id="parquet-source-string-type"
+        ),
+        pytest.param("csv", None, "empty", "", id="csv-empty-text"),
+        pytest.param("parquet", pa.string(), "empty", "", id="parquet-empty-text"),
     ],
 )
-def test_null_columns_are_exported_and_previewed(generation, format, dtype):
-    # Store an entity with a null-only column in the selected source format.
+def test_constant_empty_columns_are_exported_and_previewed(
+    generation, format, dtype, value_type, value
+):
+    # Store an entity with a constant empty column in the selected source format.
     file = spatial_file(f"roads.{format}")
-    file["columns"].append(column("missing", "null", None, nullable=True))
+    file["columns"].append(column("missing", value_type, None, nullable=True))
     if format == "parquet":
         file["source_schema"] = source_schema(
             pa.schema(
@@ -817,23 +823,23 @@ def test_null_columns_are_exported_and_previewed(generation, format, dtype):
         )
 
     save_files(generation, [file])
-    entity(generation, file["filename"], attributes={"id": "1", "missing": None})
+    entity(generation, file["filename"], attributes={"id": "1", "missing": value})
 
     # Export the saved dataset.
     with archive(export(generation)) as output:
-        # Verify that the null value and source Parquet type are retained.
+        # Verify that the constant value and source Parquet type are retained.
         if format == "csv":
-            assert csv_rows(output, file["filename"])[1][2] is None
+            assert csv_rows(output, file["filename"])[1][2] == value
         else:
             table = pq.read_table(pa.BufferReader(output.read(file["filename"])))
             assert table.schema.field("missing").type == dtype
-            assert table.column("missing").to_pylist() == [None]
+            assert table.column("missing").to_pylist() == [value]
 
     # Request the preview for the same dataset.
     response = APIClient().get(f"/api/generations/{generation.id}/preview/")
 
-    # Verify that the preview exposes the null type and null value.
+    # Verify that the preview exposes the declared type and constant value.
     assert response.status_code == 200
     preview = response.json()["files"][0]
-    assert preview["columns"][-1] == {"name": "missing", "value_type": "null"}
-    assert preview["rows"][0][-1] is None
+    assert preview["columns"][-1] == {"name": "missing", "value_type": value_type}
+    assert preview["rows"][0][-1] == value

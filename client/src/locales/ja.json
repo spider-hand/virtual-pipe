@@ -90,8 +90,10 @@
       "faker": "{provider}を生成 · {locale}",
       "foreignKey": "外部キー: {filename} → {column}",
       "geometry": "{type} · {encoding} · {crs}",
+      "alwaysEmpty": "常に空文字",
       "alwaysNull": "常にNULL",
       "types": {
+        "empty": "空文字",
         "null": "NULL型",
         "string": "文字列",
         "integer": "整数",

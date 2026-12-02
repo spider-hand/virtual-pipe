@@ -98,7 +98,13 @@ const ruleDetails = (rule: TemplateRule | null) => {
               )
             }}
           </dd>
-          <dd>{{ ruleDetails(column.rule) }}</dd>
+          <dd>
+            {{
+              column.value_type === 'empty'
+                ? t('components.TemplateDefinitionPreview.alwaysEmpty')
+                : ruleDetails(column.rule)
+            }}
+          </dd>
         </div>
       </dl>
     </section>

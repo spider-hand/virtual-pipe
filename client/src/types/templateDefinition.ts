@@ -20,7 +20,7 @@ export type TemplateRule =
     }
 
 export type TemplateColumn = { name: string } & (
-  | { value_type: 'null'; nullable: true; rule: null }
+  | { value_type: 'null' | 'empty'; nullable: true; rule: null }
   | {
       value_type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'geometry'
       nullable: boolean

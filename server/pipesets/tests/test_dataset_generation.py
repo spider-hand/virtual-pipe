@@ -14,6 +14,7 @@ def column(name, value_type, rule, nullable=False):
     "value_type,rule,expected",
     [
         pytest.param("null", None, None, id="null-type-generates-null"),
+        pytest.param("empty", None, "", id="empty-type-generates-empty-text"),
         pytest.param(
             "string",
             {"kind": "choices", "values": [""]},

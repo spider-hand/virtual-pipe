@@ -60,7 +60,7 @@ const isRule = (value: unknown): value is TemplateRule => {
 const isColumn = (value: unknown): value is TemplateColumn =>
   isRecord(value) &&
   typeof value.name === 'string' &&
-  (value.value_type === 'null'
+  (value.value_type === 'null' || value.value_type === 'empty'
     ? value.nullable === true && value.rule === null
     : isOneOf(value.value_type, [
         'string',

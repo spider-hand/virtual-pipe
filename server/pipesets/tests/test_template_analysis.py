@@ -155,8 +155,8 @@ def test_analysis_requires_worker_credentials(template_samples, settings):
     "values,expected_type",
     [
         pytest.param([None, None], "null", id="all-null"),
-        pytest.param(["", ""], "string", id="all-empty-text"),
-        pytest.param([None, ""], "string", id="null-and-empty-text"),
+        pytest.param(["", ""], "empty", id="all-empty-text"),
+        pytest.param([None, ""], "empty", id="null-and-empty-text"),
         pytest.param([None, " "], "string", id="whitespace-is-a-value"),
     ],
 )
@@ -181,13 +181,55 @@ def test_analysis_preserves_the_distinction_between_null_and_empty_text(
             response
         )
 
-        # Analyze the samples without relying on the model to identify all-null columns.
+        # Analyze the samples without relying on the model to identify constant empty values.
         definition, _ = infer_template(template_samples)
 
-    # Verify that only all-null columns are converted to the null type.
+    # Verify that null, empty text, and whitespace retain distinct types.
     column = definition["files"][0]["columns"][1]
     assert column["value_type"] == expected_type
     assert column["nullable"] is True
     assert column["rule"] == (
-        None if expected_type == "null" else {"kind": "choices", "values": [""]}
+        None
+        if expected_type in {"null", "empty"}
+        else {"kind": "choices", "values": [""]}
     )
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param(["", ""], id="empty-text"),
+        pytest.param([None, ""], id="null-and-empty-text"),
+    ],
+)
+def test_empty_samples_are_accepted_when_the_model_returns_unknown(
+    template_samples, inference_result, settings, values
+):
+    # Supply an unresolved model response for an empty-text column.
+    settings.OPENAI_API_KEY = "test-key"
+    inference_result["files"][0]["columns"][1].update(value_type="unknown", rule=None)
+    template_samples[0]["rows"] = [
+        ["1", value, "2026-01-01", "POINT (139 35)", "a"] for value in values
+    ]
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate(inference_result),
+        model="test-model",
+        id="test-response",
+    )
+    with patch("pipesets.template_analysis.OpenAI") as factory:
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+
+        # Analyze the samples through the real response validation path.
+        definition, _ = infer_template(template_samples)
+
+    # Verify that empty text is accepted with constant empty-string generation.
+    column = definition["files"][0]["columns"][1]
+    assert column == {
+        "name": "note",
+        "value_type": "empty",
+        "nullable": True,
+        "rule": None,
+    }

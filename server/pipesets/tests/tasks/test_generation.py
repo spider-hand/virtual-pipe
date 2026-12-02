@@ -685,11 +685,11 @@ def test_invalid_definitions_are_rejected_before_generation(generation, definiti
 
 
 def test_null_attributes_are_saved_alongside_empty_strings(generation, roads):
-    # Define a null column and a nullable empty-string choice column.
+    # Define a null column and an empty-string column.
     generation.template.definition["files"][0]["columns"].extend(
         [
             column("missing", "null", None, True),
-            column("empty", "string", {"kind": "choices", "values": [""]}, True),
+            column("empty", "empty", None, True),
         ]
     )
     generation.template.save()

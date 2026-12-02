@@ -23,6 +23,8 @@ an empty string, false otherwise. Whitespace-only strings count as values.
 Ignore Parquet nullability and possible values outside the sample.
 
 When every sampled value in a column is null, use value_type="null".
+When sampled values are only empty strings or empty strings mixed with nulls,
+use value_type="empty".
 
 Use only observed values to set ranges and choices: do not extend bounds
 or add choices by guessing values beyond the sample. Prefer choices for
@@ -98,8 +100,11 @@ def infer_template(samples):
             continue
 
         for position, column in enumerate(file.columns):
-            if all(row[position] is None for row in sample["rows"]):
-                column.value_type = "null"
+            values = [row[position] for row in sample["rows"]]
+            if all(value in (None, "") for value in values):
+                column.value_type = (
+                    "null" if all(value is None for value in values) else "empty"
+                )
                 column.nullable = True
                 column.rule = None
                 if file.primary_key == column.name:

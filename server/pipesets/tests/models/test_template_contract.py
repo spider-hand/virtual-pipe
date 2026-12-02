@@ -573,3 +573,50 @@ def test_inconsistent_null_columns_are_rejected(
     # Verify that the inconsistent definition is rejected.
     with pytest.raises(ValueError, match="Null columns"):
         validate_inference(Inference.model_validate(inference_result), template_samples)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param([""], id="empty-text"),
+        pytest.param([None, ""], id="null-and-empty-text"),
+    ],
+)
+def test_empty_columns_are_accepted(template_samples, inference_result, values):
+    # Define a nullable empty column without a generation rule.
+    inference_result["files"][0]["columns"][1].update(
+        value_type="empty", nullable=True, rule=None
+    )
+    template_samples[0]["rows"] = [["1", value, "", "", ""] for value in values]
+
+    # Validate the definition and verify that empty text is accepted.
+    validate_inference(Inference.model_validate(inference_result), template_samples)
+
+
+@pytest.mark.parametrize(
+    "nullable,rule,values",
+    [
+        pytest.param(False, None, [""], id="required-empty-is-invalid"),
+        pytest.param(
+            True,
+            {"kind": "choices", "values": [""]},
+            [""],
+            id="empty-cannot-have-a-rule",
+        ),
+        pytest.param(True, None, [None], id="all-null-is-not-empty-text"),
+        pytest.param(True, None, ["x"], id="nonempty-text"),
+        pytest.param(True, None, [" "], id="whitespace-is-not-empty-text"),
+    ],
+)
+def test_inconsistent_empty_columns_are_rejected(
+    template_samples, inference_result, nullable, rule, values
+):
+    # Define an empty column with an inconsistent setting or sampled value.
+    inference_result["files"][0]["columns"][1].update(
+        value_type="empty", nullable=nullable, rule=rule
+    )
+    template_samples[0]["rows"] = [["1", value, "", "", ""] for value in values]
+
+    # Verify that inconsistent empty columns are rejected.
+    with pytest.raises(ValueError, match="Empty columns"):
+        validate_inference(Inference.model_validate(inference_result), template_samples)

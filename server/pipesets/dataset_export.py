@@ -70,6 +70,12 @@ def geometry_value(geometry, rule, spatial_reference, orientation=None):
 
 
 def attribute_value(value, column):
+    if column.value_type == "empty":
+        if value != "":
+            raise ValueError("Expected an empty string.")
+
+        return value
+
     if value is None:
         return None
 

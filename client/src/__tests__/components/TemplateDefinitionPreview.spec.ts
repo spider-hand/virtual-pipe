@@ -62,6 +62,24 @@ describe('template definition preview', () => {
     wrapper.unmount()
   })
 
+  it('should display an empty column without a generation rule', () => {
+    // Show a template with an empty-string column.
+    const wrapper = render({
+      files: [
+        {
+          ...definition.files[0]!,
+          columns: [{ name: 'reserved_note', value_type: 'empty', nullable: true, rule: null }],
+        },
+      ],
+    })
+
+    // Verify that the empty type and constant empty-string generation are described.
+    expect(wrapper.get('.value-type').text()).toBe('Empty string')
+    expect(wrapper.text()).toContain('Always an empty string')
+
+    wrapper.unmount()
+  })
+
   it('should display only the selected file definition', async () => {
     // Show a template with two related files.
     const wrapper = render()

@@ -106,6 +106,7 @@ class Column(Contract):
         "geometry",
         "unknown",
         "null",
+        "empty",
     ]
     nullable: bool
     rule: (
@@ -195,17 +196,24 @@ def validate_inference(inference, samples):
                 raise ContractError(f"Unresolved value_type for {location}.")
 
             rule = column.rule
-            if column.value_type == "null":
+            if column.value_type in {"null", "empty"}:
                 if not column.nullable or rule is not None:
                     raise ContractError(
-                        f"Null columns require nullable=true and rule=null for {location}."
+                        f"{column.value_type.title()} columns require nullable=true and rule=null for {location}."
                     )
 
                 if "rows" in sample:
                     position = sample["column_names"].index(column.name)
-                    if any(row[position] is not None for row in sample["rows"]):
+                    values = [row[position] for row in sample["rows"]]
+                    valid = (
+                        all(value is None for value in values)
+                        if column.value_type == "null"
+                        else all(value in (None, "") for value in values)
+                        and "" in values
+                    )
+                    if not valid:
                         raise ContractError(
-                            f"Null columns must contain only null values for {location}."
+                            f"{column.value_type.title()} columns do not match sampled values for {location}."
                         )
 
                 continue

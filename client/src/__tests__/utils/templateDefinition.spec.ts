@@ -22,8 +22,8 @@ describe('template definition validation', () => {
     },
   )
 
-  it('should accept a nullable null column without a rule', () => {
-    const value = withColumn({ name: 'missing', value_type: 'null', nullable: true, rule: null })
+  it.each(['null', 'empty'])('should accept a nullable %s column without a rule', (valueType) => {
+    const value = withColumn({ name: 'missing', value_type: valueType, nullable: true, rule: null })
 
     expect(parseTemplateDefinition(value)).toEqual(value)
   })
@@ -32,6 +32,8 @@ describe('template definition validation', () => {
     { value_type: 'null', nullable: false, rule: null },
     { value_type: 'null', nullable: true, rule: { kind: 'choices', values: [''] } },
     { value_type: 'string', nullable: true, rule: null },
+    { value_type: 'empty', nullable: false, rule: null },
+    { value_type: 'empty', nullable: true, rule: { kind: 'choices', values: [''] } },
   ])('should reject an inconsistent column definition (%j)', (column) => {
     expect(parseTemplateDefinition(withColumn({ name: 'value', ...column }))).toBeNull()
   })
