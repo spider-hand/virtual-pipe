@@ -169,6 +169,9 @@ def choice_value(value, value_type):
 
 
 def column_value(column, index, fake):
+    if column.value_type == "null":
+        return None
+
     rule = column.rule
     if rule.kind == "sequence":
         return index if column.value_type == "integer" else str(index)
@@ -243,13 +246,17 @@ def generate_entities(generation):
         column.rule.locale
         for file in files
         for column in file.columns
-        if column.rule.kind == "faker"
+        if column.rule is not None and column.rule.kind == "faker"
     }
     fake = {locale: Faker(locale) for locale in locales}
 
     while files:
         for file in files:
-            foreign_keys = [c for c in file.columns if c.rule.kind == "foreign_key"]
+            foreign_keys = [
+                c
+                for c in file.columns
+                if c.rule is not None and c.rule.kind == "foreign_key"
+            ]
             if all(c.rule.filename in keys for c in foreign_keys):
                 break
         else:
@@ -275,11 +282,11 @@ def generate_entities(generation):
             geometry = None
             for column in file.columns:
                 try:
-                    if column.rule.kind == "geometry":
+                    if column.value_type == "geometry":
                         geometry = road_geometry(road, column.rule.type)
                         continue
 
-                    if column.rule.kind == "foreign_key":
+                    if column.rule is not None and column.rule.kind == "foreign_key":
                         target_keys = keys[column.rule.filename]
                         value = target_keys[
                             (index - 1 + column.rule.row_offset) % len(target_keys)

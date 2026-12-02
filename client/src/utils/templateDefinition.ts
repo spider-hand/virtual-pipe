@@ -60,17 +60,19 @@ const isRule = (value: unknown): value is TemplateRule => {
 const isColumn = (value: unknown): value is TemplateColumn =>
   isRecord(value) &&
   typeof value.name === 'string' &&
-  isOneOf(value.value_type, [
-    'string',
-    'integer',
-    'decimal',
-    'boolean',
-    'date',
-    'timestamp',
-    'geometry',
-  ]) &&
-  typeof value.nullable === 'boolean' &&
-  isRule(value.rule)
+  (value.value_type === 'null'
+    ? value.nullable === true && value.rule === null
+    : isOneOf(value.value_type, [
+        'string',
+        'integer',
+        'decimal',
+        'boolean',
+        'date',
+        'timestamp',
+        'geometry',
+      ]) &&
+      typeof value.nullable === 'boolean' &&
+      isRule(value.rule))
 
 const isFile = (value: unknown): value is TemplateFile =>
   isRecord(value) &&

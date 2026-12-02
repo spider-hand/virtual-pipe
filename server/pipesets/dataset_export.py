@@ -55,6 +55,9 @@ def attribute_value(value, column):
     if value is None:
         return None
 
+    if column.value_type == "null":
+        raise ValueError("Expected null.")
+
     if column.value_type == "string":
         if not isinstance(value, str):
             raise ValueError("Expected a string.")
@@ -87,7 +90,8 @@ def export_schema(file, source):
         for field in schema:
             dtype = field.type
             if not (
-                pa.types.is_string(dtype)
+                pa.types.is_null(dtype)
+                or pa.types.is_string(dtype)
                 or pa.types.is_large_string(dtype)
                 or pa.types.is_integer(dtype)
                 or pa.types.is_floating(dtype)

@@ -13,6 +13,13 @@ def column(name, value_type, rule, nullable=False):
 @pytest.mark.parametrize(
     "value_type,rule,expected",
     [
+        pytest.param("null", None, None, id="null-type-generates-null"),
+        pytest.param(
+            "string",
+            {"kind": "choices", "values": [""]},
+            "",
+            id="empty-choice-stays-empty",
+        ),
         pytest.param(
             "string",
             {"kind": "choices", "values": ["0001"]},

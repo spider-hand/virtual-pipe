@@ -90,7 +90,9 @@
       "faker": "Generated {provider} · {locale}",
       "foreignKey": "Foreign key: {filename} → {column}",
       "geometry": "{type} · {encoding} · {crs}",
+      "alwaysNull": "Always NULL",
       "types": {
+        "null": "Null",
         "string": "String",
         "integer": "Integer",
         "decimal": "Decimal",

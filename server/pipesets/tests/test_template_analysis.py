@@ -88,3 +88,45 @@ def test_analysis_requires_worker_credentials(template_samples, settings):
     # Verify: Analysis raises AnalysisError identifying the missing worker credentials.
     with pytest.raises(AnalysisError, match="OPENAI_API_KEY"):
         infer_template(template_samples)
+
+
+@pytest.mark.parametrize(
+    "values,expected_type",
+    [
+        pytest.param([None, None], "null", id="all-null"),
+        pytest.param(["", ""], "string", id="all-empty-text"),
+        pytest.param([None, ""], "string", id="null-and-empty-text"),
+        pytest.param([None, " "], "string", id="whitespace-is-a-value"),
+    ],
+)
+def test_analysis_preserves_the_distinction_between_null_and_empty_text(
+    template_samples, inference_result, settings, values, expected_type
+):
+    # Supply sampled values and an inferred empty-string choice rule.
+    settings.OPENAI_API_KEY = "test-key"
+    target = inference_result["files"][0]["columns"][1]
+    target.update(nullable=True, rule={"kind": "choices", "values": [""]})
+    template_samples[0]["rows"] = [
+        ["1", value, "2026-01-01", "POINT (139 35)", "a"] for value in values
+    ]
+    response = SimpleNamespace(
+        status="completed",
+        output_parsed=Inference.model_validate(inference_result),
+        model="test-model",
+        id="test-response",
+    )
+    with patch("pipesets.template_analysis.OpenAI") as factory:
+        factory.return_value.__enter__.return_value.responses.parse.return_value = (
+            response
+        )
+
+        # Analyze the samples without relying on the model to identify all-null columns.
+        definition, _ = infer_template(template_samples)
+
+    # Verify that only all-null columns are converted to the null type.
+    column = definition["files"][0]["columns"][1]
+    assert column["value_type"] == expected_type
+    assert column["nullable"] is True
+    assert column["rule"] == (
+        None if expected_type == "null" else {"kind": "choices", "values": [""]}
+    )

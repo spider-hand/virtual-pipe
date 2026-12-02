@@ -27,7 +27,9 @@ def parse_csv(data):
     except UnicodeDecodeError:
         text = data.decode("cp932")
 
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    reader = csv.reader(
+        io.StringIO(text, newline=""), strict=True, quoting=csv.QUOTE_NOTNULL
+    )
     names = next(reader, [])
     rows = []
     count = 0
@@ -158,6 +160,11 @@ def load_samples(template):
             or len(set(names)) != len(names)
         ):
             raise SampleError(f"Column names must be nonempty and unique: {filename}.")
+
+        if count == 0:
+            raise SampleError(
+                f"Sample files must contain at least one row: {filename}."
+            )
 
         samples.append(
             {

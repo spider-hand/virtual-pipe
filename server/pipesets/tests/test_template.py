@@ -30,7 +30,7 @@ def test_csv_samples_preserve_cell_text_and_multiline_values(encoding):
     assert names == ["番号", "値", "備考"]
     assert rows == [
         ["0001", "12345678901234567890.123", "日本語\r\nメモ"],
-        ["0002", "", ""],
+        ["0002", None, None],
     ]
     assert count == 2
     assert schema is None
@@ -178,3 +178,33 @@ def test_sample_resource_limits_are_enforced(template_storage, monkeypatch, limi
         load_samples(template)
 
     template_storage.delete_object.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "format",
+    [
+        pytest.param("csv", id="header-only-csv"),
+        pytest.param("parquet", id="schema-only-parquet"),
+    ],
+)
+def test_samples_without_data_rows_are_rejected(template_storage, format):
+    # Store a file with column definitions but no data rows.
+    template = SimpleNamespace(id="test", file_count=1)
+    output = io.BytesIO()
+    if format == "parquet":
+        pq.write_table(pa.table({"id": pa.array([], type=pa.string())}), output)
+
+    data = output.getvalue() if format == "parquet" else b"id\n"
+    stored_file(template_storage, template, f"sample.{format}", data)
+
+    # Verify that sample loading rejects missing data before analysis.
+    with pytest.raises(ValueError, match="at least one row"):
+        load_samples(template)
+
+
+def test_csv_samples_distinguish_null_from_empty_strings():
+    # Read null, quoted empty text, and whitespace in one CSV row.
+    _, rows, _, _ = parse_csv(b'id,missing,empty,space\n1,,"", \n')
+
+    # Verify that null, empty text, and whitespace remain distinct.
+    assert rows == [["1", None, "", " "]]

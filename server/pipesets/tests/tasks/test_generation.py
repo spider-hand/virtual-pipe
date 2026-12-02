@@ -676,3 +676,26 @@ def test_invalid_definitions_are_rejected_before_generation(generation, definiti
     assert generation.status == "failed"
     assert generation.failure_reason == "The saved template definition is invalid."
     assert not Entity.objects.exists()
+
+
+def test_null_attributes_are_saved_alongside_empty_strings(generation, roads):
+    # Define a null column and a nullable empty-string choice column.
+    generation.template.definition["files"][0]["columns"].extend(
+        [
+            column("missing", "null", None, True),
+            column("empty", "string", {"kind": "choices", "values": [""]}, True),
+        ]
+    )
+    generation.template.save()
+
+    # Generate the dataset from the prepared roads.
+    generate_dataset.run(str(generation.id))
+    generation.refresh_from_db()
+
+    # Verify that every generated record stores null and empty text distinctly.
+    assert generation.status == "succeeded", generation.failure_reason
+    entities = Entity.objects.filter(generation=generation)
+    assert entities.exists()
+    for entity in entities:
+        assert entity.attributes["missing"] is None
+        assert entity.attributes["empty"] == ""

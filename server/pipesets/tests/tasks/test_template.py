@@ -88,7 +88,9 @@ def test_analysis_job_saves_results_once_and_preserves_uploads(
         )
 
     header = ",".join(c["name"] for c in columns)
-    row = ",".join(["0001", "hello", "", "POINT (139 35)", ""])
+    row = ",".join(
+        ["0001", "hello", "2026-01-01T00:00:00+09:00", "POINT (139 35)", "a"]
+    )
     reference_header = ",".join(c["name"] for c in references["columns"])
     uploads = {
         "assets.csv": f"{header}\n{row}\n".encode(),
@@ -242,7 +244,10 @@ def test_multiple_geometry_columns_fail_analysis_without_replacing_saved_results
         )
 
     header = ",".join(c["name"] for c in columns)
-    stored_file(template_storage, template, "assets.csv", f"{header}\n".encode())
+    row = ",".join(
+        "POINT (139 35)" if c["value_type"] == "geometry" else "1" for c in columns
+    )
+    stored_file(template_storage, template, "assets.csv", f"{header}\n{row}\n".encode())
 
     response = SimpleNamespace(
         status="completed",

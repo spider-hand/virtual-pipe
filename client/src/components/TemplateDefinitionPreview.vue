@@ -29,8 +29,10 @@ watch(
   },
 )
 
-const ruleDetails = (rule: TemplateRule) => {
+const ruleDetails = (rule: TemplateRule | null) => {
   const key = 'components.TemplateDefinitionPreview'
+
+  if (rule === null) return t(`${key}.alwaysNull`)
 
   switch (rule.kind) {
     case 'choices':

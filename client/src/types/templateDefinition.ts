@@ -19,12 +19,14 @@ export type TemplateRule =
       crs: string
     }
 
-export interface TemplateColumn {
-  name: string
-  value_type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'geometry'
-  nullable: boolean
-  rule: TemplateRule
-}
+export type TemplateColumn = { name: string } & (
+  | { value_type: 'null'; nullable: true; rule: null }
+  | {
+      value_type: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'timestamp' | 'geometry'
+      nullable: boolean
+      rule: TemplateRule
+    }
+)
 
 export interface TemplateFile {
   filename: string

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+
+import { definition } from '@/__tests__/fixtures/templates'
+import { parseTemplateDefinition } from '@/utils/templateDefinition'
+
+const withColumn = (column: unknown) => ({
+  files: [{ ...definition.files[0]!, columns: [column] }],
+})
+
+describe('template definition validation', () => {
+  it('should accept a nullable null column without a rule', () => {
+    const value = withColumn({ name: 'missing', value_type: 'null', nullable: true, rule: null })
+
+    expect(parseTemplateDefinition(value)).toEqual(value)
+  })
+
+  it.each([
+    { value_type: 'null', nullable: false, rule: null },
+    { value_type: 'null', nullable: true, rule: { kind: 'choices', values: [''] } },
+    { value_type: 'string', nullable: true, rule: null },
+  ])('should reject an inconsistent column definition (%j)', (column) => {
+    expect(parseTemplateDefinition(withColumn({ name: 'value', ...column }))).toBeNull()
+  })
+
+  it('should accept empty strings as choices for a nullable string column', () => {
+    const value = withColumn({
+      name: 'empty',
+      value_type: 'string',
+      nullable: true,
+      rule: { kind: 'choices', values: [''] },
+    })
+
+    expect(parseTemplateDefinition(value)).toEqual(value)
+  })
+})

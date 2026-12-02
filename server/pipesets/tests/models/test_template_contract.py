@@ -532,3 +532,44 @@ def test_invalid_generation_settings_are_rejected(
     # Verify: Validation rejects the invalid generation rule.
     with pytest.raises((ValueError, ArithmeticError)):
         validate_inference(inference, template_samples)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [pytest.param([None], id="single-null"), pytest.param([None, None], id="all-null")],
+)
+def test_null_columns_are_accepted(template_samples, inference_result, values):
+    # Define a nullable null column without a generation rule.
+    target = inference_result["files"][0]["columns"][1]
+    target.update(value_type="null", nullable=True, rule=None)
+    template_samples[0]["rows"] = [["1", value, "", "", ""] for value in values]
+
+    # Validate the definition and verify that null-only data is accepted.
+    validate_inference(Inference.model_validate(inference_result), template_samples)
+
+
+@pytest.mark.parametrize(
+    "nullable,rule,value",
+    [
+        pytest.param(False, None, None, id="required-null-is-invalid"),
+        pytest.param(
+            True,
+            {"kind": "choices", "values": [""]},
+            None,
+            id="null-cannot-have-a-rule",
+        ),
+        pytest.param(True, None, "", id="empty-text-is-not-null"),
+        pytest.param(True, None, "x", id="nonempty-text-is-not-null"),
+    ],
+)
+def test_inconsistent_null_columns_are_rejected(
+    template_samples, inference_result, nullable, rule, value
+):
+    # Define a null column with an inconsistent setting or sampled value.
+    target = inference_result["files"][0]["columns"][1]
+    target.update(value_type="null", nullable=nullable, rule=rule)
+    template_samples[0]["rows"] = [["1", value, "", "", ""]]
+
+    # Verify that the inconsistent definition is rejected.
+    with pytest.raises(ValueError, match="Null columns"):
+        validate_inference(Inference.model_validate(inference_result), template_samples)

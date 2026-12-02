@@ -89,7 +89,7 @@ const submit = () => {
   if (!canCreateGeneration.value || !area.value || !definition) return
 
   const files = definition.files
-    .filter(({ columns }) => columns.some(({ rule }) => rule.kind === 'geometry'))
+    .filter(({ columns }) => columns.some(({ rule }) => rule?.kind === 'geometry'))
     .map(({ filename }) => filename)
 
   submittedResult = { name: name.value.trim(), area: area.value, files }

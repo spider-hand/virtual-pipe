@@ -43,6 +43,25 @@ describe('template definition preview', () => {
     wrapper.unmount()
   })
 
+  it('should display a null column without a generation rule', () => {
+    // Show a template with a null-only column.
+    const wrapper = render({
+      files: [
+        {
+          ...definition.files[0]!,
+          columns: [{ name: 'missing', value_type: 'null', nullable: true, rule: null }],
+        },
+      ],
+    })
+
+    // Verify that the null type and constant null generation are described.
+    expect(wrapper.get('.value-type').text()).toBe('Null')
+    expect(wrapper.text()).toContain('Always NULL')
+    expect(wrapper.text()).toContain('NULL allowed')
+
+    wrapper.unmount()
+  })
+
   it('should display only the selected file definition', async () => {
     // Show a template with two related files.
     const wrapper = render()

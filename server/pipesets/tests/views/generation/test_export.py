@@ -533,3 +533,49 @@ def test_failed_export_releases_the_temporary_archive(generation):
 
     # Verify that the temporary archive is closed after the export failure.
     assert temporary.closed
+
+
+@pytest.mark.parametrize(
+    "format,dtype",
+    [
+        pytest.param("csv", None, id="csv-null"),
+        pytest.param("parquet", pa.null(), id="parquet-null-type"),
+        pytest.param("parquet", pa.string(), id="parquet-source-string-type"),
+    ],
+)
+def test_null_columns_are_exported_and_previewed(generation, format, dtype):
+    # Store an entity with a null-only column in the selected source format.
+    file = spatial_file(f"roads.{format}")
+    file["columns"].append(column("missing", "null", None, nullable=True))
+    if format == "parquet":
+        file["source_schema"] = source_schema(
+            pa.schema(
+                [
+                    ("id", pa.string()),
+                    ("shape", pa.string()),
+                    ("missing", dtype),
+                ]
+            )
+        )
+
+    save_files(generation, [file])
+    entity(generation, file["filename"], attributes={"id": "1", "missing": None})
+
+    # Export the saved dataset.
+    with archive(export(generation)) as output:
+        # Verify that the null value and source Parquet type are retained.
+        if format == "csv":
+            assert csv_rows(output, file["filename"])[1][2] is None
+        else:
+            table = pq.read_table(pa.BufferReader(output.read(file["filename"])))
+            assert table.schema.field("missing").type == dtype
+            assert table.column("missing").to_pylist() == [None]
+
+    # Request the preview for the same dataset.
+    response = APIClient().get(f"/api/generations/{generation.id}/preview/")
+
+    # Verify that the preview exposes the null type and null value.
+    assert response.status_code == 200
+    preview = response.json()["files"][0]
+    assert preview["columns"][-1] == {"name": "missing", "value_type": "null"}
+    assert preview["rows"][0][-1] is None
