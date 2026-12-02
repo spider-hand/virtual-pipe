@@ -104,6 +104,9 @@ paths:
   /api/generations/{id}/export/:
     get:
       operationId: exportGeneration
+      description: Export all generated files. Numeric values are rounded to the source
+        Parquet column precision when necessary, with a warning logged for each rounded
+        value.
       parameters:
       - in: path
         name: id

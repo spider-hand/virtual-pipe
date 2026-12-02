@@ -140,6 +140,7 @@ export class GenerationsApi extends runtime.BaseAPI {
     }
 
     /**
+     * Export all generated files. Numeric values are rounded to the source Parquet column precision when necessary, with a warning logged for each rounded value.
      */
     async exportGenerationRaw(requestParameters: ExportGenerationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<runtime.HttpFile>> {
         const requestOptions = await this.exportGenerationRequestOpts(requestParameters);
@@ -149,6 +150,7 @@ export class GenerationsApi extends runtime.BaseAPI {
     }
 
     /**
+     * Export all generated files. Numeric values are rounded to the source Parquet column precision when necessary, with a warning logged for each rounded value.
      */
     async exportGeneration(requestParameters: ExportGenerationRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.HttpFile> {
         const response = await this.exportGenerationRaw(requestParameters, initOverrides);

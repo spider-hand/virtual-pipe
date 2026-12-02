@@ -1,9 +1,10 @@
 import base64
 import csv
 import io
+import logging
 import math
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from itertools import batched
 from pathlib import PurePosixPath
 from tempfile import TemporaryFile
@@ -19,6 +20,8 @@ from pipesets.dataset_generation import GenerationError, load_definition
 from pipesets.models import Entity
 
 BATCH_SIZE = 1000
+
+logger = logging.getLogger(__name__)
 
 
 class ExportError(ValueError):
@@ -127,10 +130,21 @@ def parquet_value(value, dtype):
 
     if pa.types.is_floating(dtype) and isinstance(value, Decimal):
         converted = float(value)
-        if not math.isfinite(converted) or Decimal(str(converted)) != value:
-            raise ValueError("Decimal cannot be represented without precision loss.")
+        if not math.isfinite(converted):
+            raise ValueError("Decimal exceeds the floating-point range.")
 
         return converted
+
+    if pa.types.is_decimal(dtype) and isinstance(value, Decimal):
+        with localcontext() as context:
+            context.prec = max(
+                dtype.precision,
+                len(value.as_tuple().digits),
+                value.adjusted() + dtype.scale + 1,
+            )
+            return value.quantize(
+                Decimal(1).scaleb(-dtype.scale), rounding=ROUND_HALF_EVEN
+            )
 
     return value
 
@@ -184,16 +198,35 @@ def rows_for_file(generation, file, schema, limit=None):
                     raise ValueError("A required value is null.")
 
                 if schema is not None:
-                    value = parquet_value(value, schema[index].type)
-                    scalar = pa.scalar(value, type=schema[index].type)
+                    original = value
+                    dtype = schema[index].type
+                    value = parquet_value(value, dtype)
+                    value = pa.scalar(value, type=dtype).as_py()
                     if (
                         value is not None
-                        and pa.types.is_floating(schema[index].type)
-                        and scalar.as_py() != value
+                        and pa.types.is_floating(dtype)
+                        and not math.isfinite(value)
                     ):
-                        raise ValueError("Floating-point conversion loses precision.")
+                        raise ValueError("Value exceeds the floating-point range.")
 
-                    value = scalar.as_py()
+                    if value is not None and (
+                        pa.types.is_floating(dtype) or pa.types.is_decimal(dtype)
+                    ):
+                        comparable = (
+                            Decimal(str(value))
+                            if isinstance(original, Decimal)
+                            else value
+                        )
+                        if comparable != original:
+                            logger.warning(
+                                "Rounded numeric value for %s: %s (entity %s) from %s to %s (%s).",
+                                file.filename,
+                                column.name,
+                                entity.id,
+                                original,
+                                value,
+                                dtype,
+                            )
                 elif value is not None:
                     value = text_value(value)
             except (

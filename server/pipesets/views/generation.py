@@ -159,6 +159,7 @@ def get_generation_status(request, id):
 
 @extend_schema(
     operation_id="exportGeneration",
+    description="Export all generated files. Numeric values are rounded to the source Parquet column precision when necessary, with a warning logged for each rounded value.",
     tags=["generations"],
     parameters=[
         OpenApiParameter(

@@ -101,7 +101,7 @@ def csv_rows(output, filename):
 
 
 def test_export_preserves_related_files_names_columns_values_and_parquet_types(
-    generation, monkeypatch
+    generation, monkeypatch, caplog
 ):
     # Save related CSV and Parquet entities with precise values and an unrelated generation, using single-row batches.
     monkeypatch.setattr("pipesets.dataset_export.BATCH_SIZE", 1)
@@ -197,6 +197,7 @@ def test_export_preserves_related_files_names_columns_values_and_parquet_types(
         == "attachment; filename*=utf-8''%E7%94%9F%E6%88%90%E3%83%87%E3%83%BC%E3%82%BF.zip"
     )
     assert response["Cache-Control"] == "no-store"
+    assert not caplog.records
     with archive(response) as output:
         assert output.namelist() == [roads["filename"], details["filename"]]
         rows = csv_rows(output, roads["filename"])
@@ -472,25 +473,23 @@ def test_export_reports_invalid_saved_data_without_returning_a_partial_zip(
         pytest.param(pa.int8(), 128, id="signed-integer-overflow-is-rejected"),
         pytest.param(pa.uint8(), -1, id="negative-unsigned-integer-is-rejected"),
         pytest.param(
-            pa.decimal128(3, 1), "1.23", id="excess-decimal-scale-is-rejected"
+            pa.decimal128(3, 1), "99.99", id="rounded-decimal-overflow-is-rejected"
         ),
-        pytest.param(
-            pa.float32(), "1.23456789", id="float32-precision-loss-is-rejected"
-        ),
+        pytest.param(pa.float32(), "1e40", id="float32-overflow-is-rejected"),
         pytest.param(
             pa.float64(),
-            "12345678901234567890.12",
-            id="float64-precision-loss-is-rejected",
+            "1e400",
+            id="float64-overflow-is-rejected",
         ),
         pytest.param(
             pa.list_(pa.string()), "unsupported", id="unsupported-list-type-is-rejected"
         ),
     ],
 )
-def test_export_rejects_unsupported_parquet_values_instead_of_losing_precision(
+def test_export_rejects_out_of_range_or_unsupported_parquet_values(
     generation, dtype, value
 ):
-    # Save a value that cannot be represented faithfully by the requested Parquet type.
+    # Save a value outside the requested Parquet type's range or supported types.
     file = spatial_file("roads.parquet")
     value_type = "integer" if pa.types.is_integer(dtype) else "decimal"
     rule = (
@@ -513,10 +512,77 @@ def test_export_rejects_unsupported_parquet_values_instead_of_losing_precision(
     # Request the generated dataset archive.
     response = export(generation)
 
-    # Verify: The request returns 422 identifying the file and column that cannot be exported faithfully.
+    # Verify: The request returns 422 identifying the file and column that cannot be exported.
     assert response.status_code == 422
     assert "roads.parquet" in response.json()["detail"]
     assert "amount" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "dtype,value,expected",
+    [
+        pytest.param(
+            pa.decimal128(3, 1), "1.23", Decimal("1.2"), id="decimal-rounds-down"
+        ),
+        pytest.param(
+            pa.decimal128(3, 1), "1.26", Decimal("1.3"), id="decimal-rounds-up"
+        ),
+        pytest.param(
+            pa.decimal256(76, 1),
+            "123456789012345678901234567890123456789.26",
+            Decimal("123456789012345678901234567890123456789.3"),
+            id="wide-decimal-retains-significant-digits",
+        ),
+        pytest.param(
+            pa.float32(),
+            "1.23456789",
+            1.2345678806304932,
+            id="float32-rounds-to-source-type",
+        ),
+        pytest.param(
+            pa.float64(),
+            "12345678901234567890.12",
+            1.2345678901234567e19,
+            id="float64-rounds-to-source-type",
+        ),
+    ],
+)
+def test_export_rounds_parquet_values_and_warns(
+    generation, caplog, dtype, value, expected
+):
+    # Save a decimal requiring rounding to the source Parquet column's precision.
+    file = spatial_file("roads.parquet")
+    file["columns"].append(
+        column("amount", "decimal", {"kind": "choices", "values": [value]})
+    )
+    file["source_schema"] = source_schema(
+        pa.schema([("id", pa.string()), ("shape", pa.string()), ("amount", dtype)])
+    )
+    save_files(generation, [file])
+    entity(generation, file["filename"], attributes={"id": "1", "amount": value})
+
+    # Request the generated dataset archive.
+    response = export(generation)
+
+    # Verify that export succeeds with the rounded value and a warning identifying the conversion.
+    with archive(response) as output:
+        table = pq.read_table(pa.BufferReader(output.read(file["filename"])))
+        assert table.schema.field("amount").type == dtype
+        assert table.column("amount").to_pylist() == [expected]
+
+    assert len(caplog.records) == 1
+    warning = caplog.records[0]
+    assert warning.levelname == "WARNING"
+    assert warning.name == "pipesets.dataset_export"
+    assert "Rounded numeric value for roads.parquet: amount" in warning.message
+    assert f"from {value} to {expected}" in warning.message
+
+    # Request the preview of the same saved dataset.
+    response = APIClient().get(f"/api/generations/{generation.id}/preview/")
+
+    # Verify that the preview uses the exported, rounded representation.
+    assert response.status_code == 200
+    assert response.json()["files"][0]["rows"][0][-1] == str(expected)
 
 
 def test_failed_export_releases_the_temporary_archive(generation):
