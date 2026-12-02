@@ -26,9 +26,9 @@ def analyze_template(template_id):
     except (AnalysisError, SampleError, ContractError) as error:
         reason = str(error)
     except APITimeoutError:
-        reason = "OpenAI analysis timed out after bounded retries. Retry analysis."
+        reason = "OpenAI analysis timed out. Retry analysis."
     except APIConnectionError:
-        reason = "Cannot connect to OpenAI after bounded retries. Check network access."
+        reason = "Cannot connect to OpenAI. Check network access."
     except APIStatusError as error:
         reason = f"OpenAI returned HTTP {error.status_code}. Check credentials, quota, or service availability."
     except ValidationError, ValueError, TypeError, ArithmeticError, KeyError:

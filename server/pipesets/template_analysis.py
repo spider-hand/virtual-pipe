@@ -72,7 +72,7 @@ def infer_template(samples):
     if not settings.OPENAI_API_KEY:
         raise AnalysisError("OPENAI_API_KEY is not configured for the worker.")
 
-    with OpenAI(api_key=settings.OPENAI_API_KEY, timeout=60, max_retries=2) as client:
+    with OpenAI(api_key=settings.OPENAI_API_KEY, timeout=180, max_retries=0) as client:
         response = client.responses.parse(
             model=settings.OPENAI_MODEL,
             store=False,

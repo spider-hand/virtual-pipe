@@ -56,7 +56,7 @@ def test_analysis_combines_inferred_rules_with_trusted_source_metadata(
         "model": "gpt-6.1-sol",
         "response_id": "resp-test",
     }
-    factory.assert_called_once_with(api_key="test-key", timeout=60, max_retries=2)
+    factory.assert_called_once_with(api_key="test-key", timeout=180, max_retries=0)
 
 
 @pytest.mark.parametrize(
