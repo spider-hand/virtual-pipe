@@ -4,7 +4,9 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A local development tool for generating and exporting synthetic pipe data for a district in Japan.
+[English](README.md) | [日本語](README.ja.md)
+
+A local development tool for generating and exporting synthetic geospatial datasets for selected areas in Japan.
 
 Prepare synthetic data for different product demos with minimal setup, including the attributes and related records needed to import into a data ingestion tool and populate demo screens.
 
@@ -12,8 +14,10 @@ Prepare synthetic data for different product demos with minimal setup, including
 
 I got the idea from a couple of things I noticed at work:
 
-- We need realistic data for customer demos, but we can’t use real customer data for compliance reasons.
-- When a new feature or product updates pipe attributes, it often takes a while to prepare real data with those attributes.
+- We need realistic data for customer demos, but there are cases where we can’t use real customer data for compliance reasons.
+- When a new feature or product needs different attributes, it often takes a while to prepare real data with those attributes.
+
+Ultimately, this is just a personal project I built for fun outside work, so its practical usefulness may be limited.
 
 ## Assumptions
 
